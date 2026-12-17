@@ -1,23 +1,29 @@
 import { describe, expect, it } from "vitest";
-import { isMissingOrdersPaywayColumn } from "./order-select";
+import { isMissingOrdersPaymentColumn } from "./order-select";
 
-describe("isMissingOrdersPaywayColumn", () => {
+describe("isMissingOrdersPaymentColumn", () => {
   it("detects missing installments column", () => {
     expect(
-      isMissingOrdersPaywayColumn('column orders.installments does not exist'),
+      isMissingOrdersPaymentColumn('column orders.installments does not exist'),
     ).toBe(true);
   });
 
-  it("detects missing payway columns", () => {
+  it("detects missing mercado pago columns", () => {
     expect(
-      isMissingOrdersPaywayColumn(
-        "Could not find the 'payway_payment_id' column of 'orders' in the schema cache",
+      isMissingOrdersPaymentColumn(
+        "Could not find the 'mp_payment_id' column of 'orders' in the schema cache",
       ),
     ).toBe(true);
   });
 
+  it("detects a missing extra payment column", () => {
+    expect(
+      isMissingOrdersPaymentColumn("column orders.mp_extra_payment_id does not exist"),
+    ).toBe(true);
+  });
+
   it("ignores unrelated errors", () => {
-    expect(isMissingOrdersPaywayColumn("permission denied")).toBe(false);
-    expect(isMissingOrdersPaywayColumn(undefined)).toBe(false);
+    expect(isMissingOrdersPaymentColumn("permission denied")).toBe(false);
+    expect(isMissingOrdersPaymentColumn(undefined)).toBe(false);
   });
 });

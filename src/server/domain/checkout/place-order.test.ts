@@ -2,28 +2,25 @@ import { beforeAll, describe, expect, it, vi } from "vitest";
 import { createServiceClient } from "@/server/db/supabase";
 import { DomainError } from "@/server/domain/errors";
 import { consoleEmail } from "@/server/email/console";
-import type { PaywayPort } from "@/server/payments/payway/port";
+import type { MercadoPagoPort } from "@/server/payments/mercadopago/port";
 import type { PushPort } from "@/server/push/port";
 import { consolePush } from "@/server/push/console";
 import { placeOrder } from "./place-order";
 
 const VARIANT_M = "33333333-3333-4333-a333-333333333001";
 
-const paywayOk: PaywayPort = {
-  async createCheckoutLink() {
-    return {
-      paymentLink: "https://developers.decidir.com/web/checkout/test",
-      paywayPaymentId: "pw-1",
-    };
+const mpOk: MercadoPagoPort = {
+  async createPreference() {
+    return { paymentLink: "https://mp.test/checkout" };
   },
   async getPayment() {
-    return { status: "approved", amountCents: 0, siteTransactionId: "" };
+    return null;
   },
 };
 
 const depsBase = {
   email: consoleEmail,
-  payway: paywayOk,
+  mp: mpOk,
   appBaseUrl: "http://localhost:3000",
   push: consolePush,
 };
@@ -46,8 +43,7 @@ describe("placeOrder", () => {
         phone: "+54911111111",
         email: "buyer@example.com",
         shippingMethod: "pickup",
-        paymentMethod: "payway",
-        installments: 1,
+        paymentMethod: "mercadopago",
         shippingAddress: null,
         lines: [{ variantId: VARIANT_M, qty: 5 }],
       },
@@ -68,8 +64,7 @@ describe("placeOrder", () => {
           phone: "+54922222222",
           email: "other@example.com",
           shippingMethod: "pickup",
-          paymentMethod: "payway",
-          installments: 1,
+          paymentMethod: "mercadopago",
           shippingAddress: null,
           lines: [{ variantId: VARIANT_M, qty: 1 }],
         },
@@ -95,8 +90,7 @@ describe("placeOrder", () => {
           phone: "+54933333333",
           email: "split@example.com",
           shippingMethod: "pickup",
-          paymentMethod: "payway",
-          installments: 1,
+          paymentMethod: "mercadopago",
           shippingAddress: null,
           lines: [
             { variantId: VARIANT_M, qty: 3 },
@@ -117,8 +111,7 @@ describe("placeOrder", () => {
           phone: "+54933333333",
           email: "ship@example.com",
           shippingMethod: "andreani",
-          paymentMethod: "payway",
-          installments: 1,
+          paymentMethod: "mercadopago",
           shippingAddress: null,
           lines: [{ variantId: VARIANT_M, qty: 1 }],
         },
@@ -136,8 +129,7 @@ describe("placeOrder", () => {
           phone: "+54933333334",
           email: "branch@example.com",
           shippingMethod: "andreani_sucursal",
-          paymentMethod: "payway",
-          installments: 1,
+          paymentMethod: "mercadopago",
           shippingAddress: {
             line1: "Calle 1",
             city: "La Plata",
@@ -166,8 +158,7 @@ describe("placeOrder", () => {
         phone: "+54944444444",
         email: "sku@example.com",
         shippingMethod: "pickup",
-        paymentMethod: "payway",
-        installments: 1,
+        paymentMethod: "mercadopago",
         shippingAddress: null,
         lines: [{ variantId: VARIANT_M, qty: 1 }],
       },
@@ -182,21 +173,16 @@ describe("placeOrder", () => {
     expect(items).toEqual([{ sku: "CALZA-NEG-M", qty: 1 }]);
   });
 
-  it("returns order with link_error when payway fails after commit", async () => {
+  it.each([
+    [new DomainError("PAYMENT_LINK_FAILED", "boom"), "PAYMENT_LINK_FAILED"],
+    [new DomainError("PAYMENT_CONFIG_MISSING", "no token"), "PAYMENT_CONFIG_MISSING"],
+    [new TypeError("unexpected"), "PAYMENT_LINK_FAILED"],
+  ])("returns order with link_error when the link fails after commit (%s)", async (error, code) => {
     const db = createServiceClient();
     await db.from("stock_reservations").delete().neq("id", "00000000-0000-0000-0000-000000000000");
     await db.from("order_items").delete().neq("id", "00000000-0000-0000-0000-000000000000");
     await db.from("orders").delete().neq("id", "00000000-0000-0000-0000-000000000000");
     await db.from("product_variants").update({ stock_on_hand: 5 }).eq("id", VARIANT_M);
-
-    const paywayFail: PaywayPort = {
-      async createCheckoutLink() {
-        throw new DomainError("PAYWAY_LINK_FAILED", "boom");
-      },
-      async getPayment() {
-        return { status: "approved", amountCents: 0, siteTransactionId: "" };
-      },
-    };
 
     const order = await placeOrder(
       {
@@ -204,23 +190,49 @@ describe("placeOrder", () => {
         phone: "+54955555555",
         email: "fail@example.com",
         shippingMethod: "pickup",
-        paymentMethod: "payway",
-        installments: 1,
+        paymentMethod: "mercadopago",
         shippingAddress: null,
         lines: [{ variantId: VARIANT_M, qty: 1 }],
       },
-      {
-        db,
-        email: consoleEmail,
-        payway: paywayFail,
-        appBaseUrl: "http://localhost:3000",
-        push: consolePush,
-      },
+      { db, ...depsBase, mp: { ...mpOk, createPreference: async () => Promise.reject(error) } },
     );
 
     expect(order.status).toBe("pendiente_pago");
     expect(order.payment_link).toBeNull();
-    expect(order.link_error).toBe("PAYWAY_LINK_FAILED");
+    expect(order.link_error).toBe(code);
+  });
+
+  it("builds the preference from the committed order", async () => {
+    const db = createServiceClient();
+    await db.from("stock_reservations").delete().neq("id", "00000000-0000-0000-0000-000000000000");
+    await db.from("order_items").delete().neq("id", "00000000-0000-0000-0000-000000000000");
+    await db.from("orders").delete().neq("id", "00000000-0000-0000-0000-000000000000");
+    await db.from("product_variants").update({ stock_on_hand: 5 }).eq("id", VARIANT_M);
+
+    const createPreference = vi.fn(mpOk.createPreference);
+    const order = await placeOrder(
+      {
+        customerName: "Pref Buyer",
+        phone: "+54955555556",
+        email: "pref@example.com",
+        shippingMethod: "pickup",
+        paymentMethod: "mercadopago",
+        shippingAddress: null,
+        lines: [{ variantId: VARIANT_M, qty: 1 }],
+      },
+      { db, ...depsBase, mp: { ...mpOk, createPreference } },
+    );
+
+    expect(createPreference).toHaveBeenCalledExactlyOnceWith({
+      orderId: order.id,
+      code: order.code,
+      amountCents: order.total_cents,
+      maxInstallments: 1,
+      customerEmail: "pref@example.com",
+      expiresAt: order.reservation_expires_at,
+      returnUrl: `http://localhost:3000/pedido?code=${order.code}`,
+      notificationUrl: "http://localhost:3000/api/mercadopago/notifications",
+    });
   });
 
   it("sends order.created admin push after success", async () => {
@@ -239,8 +251,7 @@ describe("placeOrder", () => {
         phone: "+54966666666",
         email: "push@example.com",
         shippingMethod: "pickup",
-        paymentMethod: "payway",
-        installments: 1,
+        paymentMethod: "mercadopago",
         shippingAddress: null,
         lines: [{ variantId: VARIANT_M, qty: 1 }],
       },
@@ -275,8 +286,7 @@ describe("placeOrder", () => {
         phone: "+54977777777",
         email: "pushfail@example.com",
         shippingMethod: "pickup",
-        paymentMethod: "payway",
-        installments: 1,
+        paymentMethod: "mercadopago",
         shippingAddress: null,
         lines: [{ variantId: VARIANT_M, qty: 1 }],
       },
@@ -304,8 +314,7 @@ describe("placeOrder", () => {
         phone: "+54988888888",
         email: "low@example.com",
         shippingMethod: "pickup",
-        paymentMethod: "payway",
-        installments: 1,
+        paymentMethod: "mercadopago",
         shippingAddress: null,
         lines: [{ variantId: VARIANT_M, qty: 4 }],
       },
@@ -337,8 +346,7 @@ describe("placeOrder", () => {
         phone: "+54900000001",
         email: "alreadylow@example.com",
         shippingMethod: "pickup",
-        paymentMethod: "payway",
-        installments: 1,
+        paymentMethod: "mercadopago",
         shippingAddress: null,
         lines: [{ variantId: VARIANT_M, qty: 1 }],
       },

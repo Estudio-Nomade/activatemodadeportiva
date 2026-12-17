@@ -10,8 +10,8 @@ const lineSchema = z.object({
 });
 
 const shippingMethodSchema = z.enum(["pickup", "andreani", "andreani_sucursal"]);
-/** payway | transfer | cash. Cash requires pickup (PRD). */
-const paymentMethodSchema = z.enum(["payway", "transfer", "cash"]);
+/** mercadopago | transfer | cash. Cash requires pickup (PRD). */
+const paymentMethodSchema = z.enum(["mercadopago", "transfer", "cash"]);
 
 const shippingAddressSchema = z
   .object({
@@ -28,7 +28,7 @@ const shippingAddressSchema = z
 function refineCheckoutCombo(
   val: {
     shippingMethod: "pickup" | "andreani" | "andreani_sucursal";
-    paymentMethod: "payway" | "transfer" | "cash";
+    paymentMethod: "mercadopago" | "transfer" | "cash";
     shippingAddress?: { branchName?: string } | null | unknown;
   },
   ctx: z.RefinementCtx,
@@ -73,7 +73,6 @@ export const checkoutRouter = createTRPCRouter({
           shippingMethod: shippingMethodSchema,
           paymentMethod: paymentMethodSchema,
           shippingAddress: shippingAddressSchema.nullable().optional(),
-          installments: z.number().int().positive().optional(),
         })
         .superRefine(refineCheckoutCombo),
     )
@@ -100,7 +99,6 @@ export const checkoutRouter = createTRPCRouter({
           lines: z.array(lineSchema).min(1),
           shippingMethod: shippingMethodSchema,
           paymentMethod: paymentMethodSchema,
-          installments: z.number().int().positive().default(1),
           customerName: z.string().min(1),
           phone: z.string().min(1),
           email: z.string().email(),
@@ -115,7 +113,6 @@ export const checkoutRouter = createTRPCRouter({
             lines: input.lines,
             shippingMethod: input.shippingMethod,
             paymentMethod: input.paymentMethod,
-            installments: input.installments,
             customerName: input.customerName,
             phone: input.phone,
             email: input.email,
@@ -124,7 +121,7 @@ export const checkoutRouter = createTRPCRouter({
           {
             db: ctx.db,
             email: ctx.email,
-            payway: ctx.payway,
+            mp: ctx.mp,
             push: ctx.push,
             appBaseUrl: ctx.appBaseUrl,
           },
@@ -142,7 +139,7 @@ export const checkoutRouter = createTRPCRouter({
           { token: input.token },
           {
             db: ctx.db,
-            payway: ctx.payway,
+            mp: ctx.mp,
             appBaseUrl: ctx.appBaseUrl,
           },
         );

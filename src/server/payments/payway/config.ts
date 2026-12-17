@@ -1,5 +1,4 @@
 import { DomainError } from "@/server/domain/errors";
-import { parseInstallmentsAllowList } from "@/server/domain/checkout/installments";
 
 export type PaywayConfig = {
   publicKey: string;
@@ -11,7 +10,6 @@ export type PaywayConfig = {
   apiBaseUrl: string;
   /** Checkout payment-button base (…/checkout-payment-button) — POST /link */
   checkoutBaseUrl: string;
-  installmentsFallback: number[];
   grouper: string;
   developer: string;
 };
@@ -48,7 +46,6 @@ export function loadPaywayConfig(env: NodeJS.ProcessEnv = process.env): PaywayCo
     env: ambient,
     apiBaseUrl,
     checkoutBaseUrl,
-    installmentsFallback: parseInstallmentsAllowList(env.PAYWAY_INSTALLMENTS ?? "1"),
     grouper: env.PAYWAY_GROUPER?.trim() || "ActivateModaDeportiva",
     developer: env.PAYWAY_DEVELOPER?.trim() || "Activate",
   };

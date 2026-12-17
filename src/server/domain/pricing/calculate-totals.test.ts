@@ -3,12 +3,12 @@ import { calculateTotals } from "./calculate-totals";
 import { DomainError } from "../errors";
 
 describe("calculateTotals", () => {
-  it("payway: no payment discount; andreani fee under threshold", () => {
+  it("mercadopago: no payment discount; andreani fee under threshold", () => {
     const result = calculateTotals({
       lines: [{ unitPriceCents: 1_000_000, qty: 1 }],
-      paymentMethod: "payway",
+      paymentMethod: "mercadopago",
       shippingMethod: "andreani",
-      paymentDiscountBps: 1000, // ignored for payway
+      paymentDiscountBps: 1000, // ignored for mercadopago
       andreaniFeeCents: 450_000,
       freeShippingThresholdCents: 8_000_000,
     });
@@ -18,10 +18,10 @@ describe("calculateTotals", () => {
     expect(result.totalCents).toBe(1_450_000);
   });
 
-  it("payway: free andreani when subtotal >= threshold (no discount)", () => {
+  it("mercadopago: free andreani when subtotal >= threshold (no discount)", () => {
     const result = calculateTotals({
       lines: [{ unitPriceCents: 8_000_000, qty: 1 }],
-      paymentMethod: "payway",
+      paymentMethod: "mercadopago",
       shippingMethod: "andreani",
       paymentDiscountBps: 1000,
       andreaniFeeCents: 450_000,
@@ -32,10 +32,10 @@ describe("calculateTotals", () => {
     expect(result.totalCents).toBe(8_000_000);
   });
 
-  it("payway + pickup: shipping 0", () => {
+  it("mercadopago + pickup: shipping 0", () => {
     const result = calculateTotals({
       lines: [{ unitPriceCents: 500_000, qty: 2 }],
-      paymentMethod: "payway",
+      paymentMethod: "mercadopago",
       shippingMethod: "pickup",
       paymentDiscountBps: 1000,
       andreaniFeeCents: 450_000,

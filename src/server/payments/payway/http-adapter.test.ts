@@ -10,7 +10,6 @@ const config: PaywayConfig = {
   env: "developer",
   apiBaseUrl: "https://developers.decidir.com/api/v2",
   checkoutBaseUrl: "https://developers.decidir.com/api/v1/checkout-payment-button",
-  installmentsFallback: [1],
   grouper: "Test",
   developer: "Dev",
 };

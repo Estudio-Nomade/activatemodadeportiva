@@ -12,13 +12,12 @@ type PublicSettingsRow = {
   free_shipping_threshold_cents: number;
   contact_email: string;
   contact_address: string;
-  payway_installments?: number[] | null;
 };
 
 const SELECT_FULL =
-  "season_label, whatsapp_url_or_phone, whatsapp_prefill_message, instagram_url, transfer_cbu_alias_text, payment_discount_bps, andreani_fee_cents, free_shipping_threshold_cents, contact_email, contact_address, payway_installments";
+  "season_label, whatsapp_url_or_phone, whatsapp_prefill_message, instagram_url, transfer_cbu_alias_text, payment_discount_bps, andreani_fee_cents, free_shipping_threshold_cents, contact_email, contact_address";
 
-/** Legacy cloud DBs may lag migrations (prefill message, payway installments). */
+/** Legacy cloud DBs may lag migrations (prefill message). */
 const SELECT_LEGACY =
   "season_label, whatsapp_url_or_phone, instagram_url, transfer_cbu_alias_text, payment_discount_bps, andreani_fee_cents, free_shipping_threshold_cents, contact_email, contact_address";
 
@@ -28,18 +27,10 @@ function isMissingColumnError(message: string | undefined, column: string): bool
 }
 
 function isMissingOptionalSettingsColumn(message: string | undefined): boolean {
-  return (
-    isMissingColumnError(message, "payway_installments") ||
-    isMissingColumnError(message, "whatsapp_prefill_message")
-  );
+  return isMissingColumnError(message, "whatsapp_prefill_message");
 }
 
 function mapPublicSettings(row: PublicSettingsRow) {
-  const installments =
-    Array.isArray(row.payway_installments) && row.payway_installments.length > 0
-      ? row.payway_installments
-      : [1];
-
   return {
     season_label: row.season_label,
     whatsapp: row.whatsapp_url_or_phone,
@@ -51,7 +42,6 @@ function mapPublicSettings(row: PublicSettingsRow) {
     free_shipping_threshold_cents: row.free_shipping_threshold_cents,
     contact_email: row.contact_email,
     contact_address: row.contact_address,
-    payway_installments: installments,
   };
 }
 
@@ -62,7 +52,7 @@ export const settingsRouter = createTRPCRouter({
 
     let { data, error } = await run(SELECT_FULL);
 
-    // Cloud may not have payway_installments / whatsapp_prefill_message yet.
+    // Cloud may not have whatsapp_prefill_message yet.
     // Fall back so WA FAB, promo bar, and contact links keep working.
     if (error && isMissingOptionalSettingsColumn(error.message)) {
       const legacy = await run(SELECT_LEGACY);
