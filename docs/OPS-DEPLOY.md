@@ -48,6 +48,7 @@ Después: borrar `PAYWAY_*` de Vercel. Los pedidos Payway pendientes vencen solo
 
 - [ ] MP acepta la primera preferencia (formato de fecha, si pide `expiration_date_from`, id `ticket` contra `GET /v1/payment_methods`).
 - [ ] Pago como invitado con tarjeta y pago con cuenta MP confirman el pedido.
+- [ ] Un pago en 3 cuotas (con interés si la clienta lo ofrece) confirma el pedido; `transaction_amount` es igual al total del pedido (comparar con `transaction_details.total_paid_amount`).
 - [ ] Los avisos enviados a `notification_url` llegan firmados. Si no: dejar solo la URL del panel y quitar `notification_url` del código.
 - [ ] Probar con email y cuenta de comprador distintos de los del vendedor (MP suele rechazar pagarse a uno mismo).
 - [ ] "Sin interés" activado en la cuenta de MP si corresponde; máximo de cuotas en Admin → Config.

@@ -77,10 +77,13 @@ describe("createPaymentLink", () => {
     expect(mp.createPreference).not.toHaveBeenCalled();
   });
 
-  it("refuses a second preference once an approved payment claimed the order", async () => {
+  it.each([
+    { mp_payment_id: "1001" },
+    { mp_extra_payment_id: "1001" },
+  ])("refuses a second preference once a payment arrived (%o)", async (received) => {
     const { db, order } = await makeOrder("mercadopago");
     const mp = fakeMp();
-    await db.from("orders").update({ mp_payment_id: "1001" }).eq("id", order.id);
+    await db.from("orders").update(received).eq("id", order.id);
     await expect(
       createPaymentLink({ token: order.access_token }, { db, mp, appBaseUrl }),
     ).rejects.toMatchObject({ code: "ORDER_NOT_PENDING" });

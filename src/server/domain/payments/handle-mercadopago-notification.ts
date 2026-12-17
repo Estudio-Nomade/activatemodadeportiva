@@ -88,6 +88,7 @@ async function settle(
   // On a cancelled order any approved money is flagged, whatever the amount.
   const mismatch = payment.currency !== "ARS" || payment.amountCents !== order.total_cents;
   if (mismatch && order.status !== "cancelado") {
+    await flagForReview(payment, order, deps);
     return "amount_mismatch";
   }
 
@@ -105,7 +106,16 @@ async function settle(
     }
   }
 
-  // Approved money that no pending order is waiting for.
+  await flagForReview(payment, order, deps);
+  return "unexpected_payment";
+}
+
+/** Approved money that no pending order is waiting for: keep its id and tell the admins. */
+async function flagForReview(
+  payment: MercadoPagoPayment,
+  order: NonNullable<Awaited<ReturnType<typeof loadOrder>>>,
+  deps: Deps,
+) {
   // shortcut: one extra payment per order; a third overwrites it (all stay in mp_webhook_events).
   const { error } = await deps.db
     .from("orders")
@@ -116,7 +126,6 @@ async function settle(
     deps.push,
     paymentReviewPayload({ orderId: order.id, code: order.code }),
   );
-  return "unexpected_payment";
 }
 
 /** Single conditional update, so two payments can never both claim an order. */

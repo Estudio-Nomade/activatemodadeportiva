@@ -104,14 +104,14 @@ Auth: `publicProcedure` = no auth. `adminProcedure` = `Authorization: Bearer <su
 | Input | `{ token: string }` (order access_token) |
 | Output | `{ payment_link: string }` |
 | Errors | `ORDER_NOT_FOUND`, `ORDER_NOT_PENDING`, `RESERVATION_EXPIRED`, `PAYMENT_*` |
-| Note | Only `pendiente_pago` + `payment_method=mercadopago` |
+| Note | Only `pendiente_pago` + `payment_method=mercadopago`. Also `ORDER_NOT_PENDING` once a payment arrived (`mp_payment_id` or `mp_extra_payment_id` set): UI shows "under review", not a pay button |
 
 | HTTP | `POST /api/mercadopago/notifications?type=payment&data.id=…` |
 | --- | --- |
 | Auth | `x-signature` HMAC with `MP_WEBHOOK_SECRET` |
 | Behavior | Re-read payment via API; idempotent by payment id |
 | Responses | 200 handled or ignored (any `type` other than `payment` is acknowledged unsigned) · 401 bad signature · 503 not configured · 500 transient, Mercado Pago retries |
-| Outcomes | `confirmed`, `already_processed`, `not_approved`, `ignored`, `amount_mismatch`, `unexpected_payment` |
+| Outcomes | `confirmed`, `already_processed`, `not_approved`, `ignored`, `amount_mismatch`, `unexpected_payment`. The last two store `mp_extra_payment_id` and push the admins; neither confirms |
 
 ## `orders`
 

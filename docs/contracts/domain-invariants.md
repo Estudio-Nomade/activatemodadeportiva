@@ -36,8 +36,8 @@ Order of operations:
 - The preference expires with the reservation and excludes `ticket` (offline) payments.
 - **`POST /api/mercadopago/notifications`** confirms: signature required, payment re-read from the API, then `confirm_payment_tx` only if `approved`, ARS and the amount equals `total_cents`. The return URL never confirms.
 - Repeats are detected by payment id, never by order status.
-- Approved money with no pending order (cancelled, already paid, no stock) is **not** applied: the id is stored in `orders.mp_extra_payment_id` and admins get a push. Refund or deliver by hand.
-- Retry: `checkout.createPaymentLink` with the order `access_token` while `pendiente_pago`.
+- Approved money with no order waiting for it (cancelled, already paid, no stock, wrong amount or currency) is **not** applied: the id is stored in `orders.mp_extra_payment_id` and admins get a push. Refund or deliver by hand.
+- Retry: `checkout.createPaymentLink` with the order `access_token` while `pendiente_pago` and no payment has arrived (`mp_payment_id` and `mp_extra_payment_id` both null), else `ORDER_NOT_PENDING`.
 - Admins cannot confirm `mercadopago` orders by hand in the UI.
 
 ## Stock

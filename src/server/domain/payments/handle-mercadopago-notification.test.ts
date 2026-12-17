@@ -170,12 +170,16 @@ describe("handleMercadoPagoNotification", () => {
   it.each([
     ["amount off by one cent", (o: Order) => ({ amountCents: o.total_cents + 1 })],
     ["another currency", () => ({ currency: "USD" })],
-  ])("does not confirm: %s", async (_name, over) => {
+  ])("flags without confirming: %s", async (_name, over) => {
     const order = await makeOrder();
     await expect(notify(paymentFor(order, over(order)))).resolves.toBe("amount_mismatch");
     expect(await row(order)).toMatchObject({ status: "pendiente_pago", mp_payment_id: null });
     const { data: events } = await db.from("mp_webhook_events").select("error");
     expect(events![0].error).toContain("1001");
+    expect((await row(order)).mp_extra_payment_id).toBe("1001");
+    await expect(notify(paymentFor(order, over(order)))).resolves.toBe("already_processed");
+    expect(reviewPushes()).toBe(1);
+    expect(await stock()).toBe(5);
   });
 
   it("flags a payment on a cancelled order once", async () => {
