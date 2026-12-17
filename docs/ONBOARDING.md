@@ -56,7 +56,7 @@ Rules:
 
 ## Out of scope (v1)
 
-Payway/MP cards, buyer accounts, server-side cart table, home CMS, fine-grained admin roles — see PRD §2.2.
+In-store card form (MP Bricks), refunds from the admin, buyer accounts, server-side cart table, home CMS, fine-grained admin roles — see PRD §2.2.
 
 ## Handoff status
 

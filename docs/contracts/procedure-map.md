@@ -84,18 +84,18 @@ Auth: `publicProcedure` = no auth. `adminProcedure` = `Authorization: Bearer <su
 | | |
 |--|--|
 | Type | mutation |
-| Input | `{ lines: { variantId: uuid, qty: positive int }[], shippingMethod: "pickup" \| "andreani" \| "andreani_sucursal", paymentMethod: "payway" \| "transfer" \| "cash", shippingAddress?: { line1, city, postalCode, branchName?, ... } \| null, installments?: positive int }` |
+| Input | `{ lines: { variantId: uuid, qty: positive int }[], shippingMethod: "pickup" \| "andreani" \| "andreani_sucursal", paymentMethod: "mercadopago" \| "transfer" \| "cash", shippingAddress?: { line1, city, postalCode, branchName?, ... } \| null }` |
 | Output | `{ lines: { variantId, productId, productName, color, size, unitPriceCents, qty, available }[], subtotalCents, discountCents, shippingCents, totalCents }` |
-| Domain | merges duplicate variant lines; published products only; andreani requires address (`line1`, `city`, `postalCode`); andreani_sucursal requires branch address (`branchName` + `line1`, `city`, `postalCode`); **cash requires pickup**; transfer/cash get payment discount; payway discount 0; stock + combo + pricing |
+| Domain | merges duplicate variant lines; published products only; andreani requires address (`line1`, `city`, `postalCode`); andreani_sucursal requires branch address (`branchName` + `line1`, `city`, `postalCode`); **cash requires pickup**; transfer/cash get payment discount; mercadopago discount 0; stock + combo + pricing |
 
 ### `checkout.placeOrder`
 
 | | |
 |--|--|
 | Type | mutation |
-| Input | same as quote + `{ customerName, phone, email, installments? }` (andreani requires `shippingAddress` with `line1`, `city`, `postalCode`; andreani_sucursal requires `branchName` + `line1`, `city`, `postalCode`; cash requires pickup) |
-| Output | order row including `access_token` (only place this is returned to client besides email); for **payway** may include `payment_link` / `link_error` |
-| Domain | merges lines; published only; atomic `place_order_tx`; 24h reserve; email `order_created`; payway creates hosted link after commit |
+| Input | same as quote + `{ customerName, phone, email }` (andreani requires `shippingAddress` with `line1`, `city`, `postalCode`; andreani_sucursal requires `branchName` + `line1`, `city`, `postalCode`; cash requires pickup) |
+| Output | order row including `access_token` (only place this is returned to client besides email); for **mercadopago** may include `payment_link` / `link_error` (`PAYMENT_LINK_FAILED` \| `PAYMENT_CONFIG_MISSING`) |
+| Domain | merges lines; published only; atomic `place_order_tx`; 24h reserve; email `order_created`; mercadopago creates the preference after commit |
 
 ---
 
@@ -103,13 +103,15 @@ Auth: `publicProcedure` = no auth. `adminProcedure` = `Authorization: Bearer <su
 | --- | --- |
 | Input | `{ token: string }` (order access_token) |
 | Output | `{ payment_link: string }` |
-| Errors | `ORDER_NOT_FOUND`, `ORDER_NOT_PENDING`, `RESERVATION_EXPIRED`, `PAYWAY_*` |
-| Note | Only `pendiente_pago` + `payment_method=payway` |
+| Errors | `ORDER_NOT_FOUND`, `ORDER_NOT_PENDING`, `RESERVATION_EXPIRED`, `PAYMENT_*` |
+| Note | Only `pendiente_pago` + `payment_method=mercadopago` |
 
-| HTTP | `POST /api/payway/notifications` |
+| HTTP | `POST /api/mercadopago/notifications?type=payment&data.id=…` |
 | --- | --- |
-| Body | Payway notification JSON |
-| Behavior | Verify payment via API; confirm order; idempotent |
+| Auth | `x-signature` HMAC with `MP_WEBHOOK_SECRET` |
+| Behavior | Re-read payment via API; idempotent by payment id |
+| Responses | 200 handled or ignored (any `type` other than `payment` is acknowledged unsigned) · 401 bad signature · 503 not configured · 500 transient, Mercado Pago retries |
+| Outcomes | `confirmed`, `already_processed`, `not_approved`, `ignored`, `amount_mismatch`, `unexpected_payment` |
 
 ## `orders`
 
@@ -394,7 +396,7 @@ Input `{ id }` — `cancel_reason = admin`
 | | |
 |--|--|
 | Type | mutation |
-| Input | partial: `season_label, whatsapp_url_or_phone, whatsapp_prefill_message, instagram_url, transfer_cbu_alias_text, payment_discount_bps, andreani_fee_cents, free_shipping_threshold_cents, contact_email, contact_address, payway_installments` (array of ints from fixed set `1,3,6`; empty/unknown → normalized to `[1]`) |
+| Input | partial: `season_label, whatsapp_url_or_phone, whatsapp_prefill_message, instagram_url, transfer_cbu_alias_text, payment_discount_bps, andreani_fee_cents, free_shipping_threshold_cents, contact_email, contact_address, mp_max_installments` (`1 \| 3 \| 6`) |
 | Output | updated row |
 
 ---

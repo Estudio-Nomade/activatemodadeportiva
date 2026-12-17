@@ -7,7 +7,7 @@ import {
   OrderTimeline,
   orderStatusLabel,
 } from "@/components/store/order-timeline";
-import { paymentMethodLabel } from "@/lib/admin/auth";
+import { paymentMethodLabel } from "@/lib/payments/method-labels";
 import { formatArsCents } from "@/lib/format/money";
 import { isPaymentReturnPending } from "@/lib/payments/return-status";
 import { shippingMethodLabel } from "@/lib/shipping/method-labels";

@@ -1,3 +1,4 @@
+import { paymentMethodLabel } from "@/lib/payments/method-labels";
 import { assertAdminDeepLink } from "./admin-url";
 import type { AdminPushPayload } from "@/server/push/port";
 
@@ -16,7 +17,7 @@ export function orderCreatedPayload(input: {
   totalCents: number;
   paymentMethod?: string;
 }): AdminPushPayload {
-  const method = input.paymentMethod ? ` · ${input.paymentMethod}` : "";
+  const method = input.paymentMethod ? ` · ${paymentMethodLabel(input.paymentMethod)}` : "";
   return {
     event: "order.created",
     title: "Nuevo pedido",

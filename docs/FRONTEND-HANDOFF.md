@@ -15,7 +15,7 @@ E-commerce AR sportswear **guest checkout** (sin cuentas de comprador v1):
 
 - Catalogo + carrito client-only + checkout con `quote` / `placeOrder`
 - Stock por variante con reservas 24h (`pendiente_pago`)
-- Pago: transferencia o efectivo (efectivo **solo** retiro)
+- Pago: Mercado Pago (tarjeta o cuenta), transferencia o efectivo (efectivo **solo** retiro)
 - Envio: retiro San Manuel o Andreani (Photon en direccion)
 - Admin: pedidos, catalogo, settings
 - Monosistema **Next.js App Router + tRPC + Supabase**
@@ -405,7 +405,7 @@ Prioridad = orden. Cada item: objetivo, archivos, criterios de done, pitfalls.
 
 ## 5. Fuera de scope v1 (NO hacer sin OK humano)
 
-- Payway / Mercado Pago / tarjetas
+- Formulario de tarjeta dentro de la tienda (Bricks) y reembolsos desde el admin
 - Cuentas de comprador
 - Tabla `carts` server-side
 - Home CMS rico

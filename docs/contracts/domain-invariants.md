@@ -13,7 +13,7 @@ Order of operations:
 
 1. **subtotalCents** = Σ (`unitPriceCents * qty`) over lines
 2. **discountCents** =
-   - `payway` → **0** (no payment-method discount)
+   - `mercadopago` → **0** (no payment-method discount)
    - legacy `transfer` / `cash` → `floor(subtotalCents * paymentDiscountBps / 10_000)`
 3. **shippingCents**:
     - `pickup` → `0`
@@ -24,17 +24,21 @@ Order of operations:
 
 - **transfer** — CBU/alias + optional proof upload; works with **pickup**, **andreani**, or **andreani_sucursal**. Product % discount (`payment_discount_bps`).
 - **cash** — only with **pickup** (pay at local). Same product % discount. Else `INVALID_PAYMENT_SHIPPING_COMBO`.
-- **payway** — card / hosted checkout; works with **pickup**, **andreani**, or **andreani_sucursal**. **No** payment-method discount.
-- **Installments** apply to **payway** only; must be in `store_settings.payway_installments` (or env fallback) → else `INSTALLMENTS_NOT_ALLOWED`. Transfer/cash always installments = 1.
+- **mercadopago** — card or Mercado Pago account (Checkout Pro); works with **pickup**, **andreani**, or **andreani_sucursal**. **No** payment-method discount.
+- **Installments** are chosen by the buyer inside Mercado Pago. The admin only sets the maximum (`store_settings.mp_max_installments`: 1, 3 or 6). Clients send no installments; the webhook stores the real value in `orders.installments`.
+- `payway` is a legacy value: historic orders keep it, no new orders use it.
 
 **Never trust client-computed totals.** Quote and placeOrder recompute on the server.
 
-## Payway hosted checkout
+## Mercado Pago Checkout Pro
 
-- After `placeOrder` with `payway`, server creates a hosted **payment link** and returns `payment_link` (may be null if Payway fails; order still exists).
-- Buyer pays on Payway; **`POST /api/payway/notifications`** verifies payment via Payway API (amount + status) then runs `confirm_payment_tx`.
-- Do not confirm payment from success_url query params alone.
-- Retry: `checkout.createPaymentLink` with order `access_token` while `pendiente_pago`.
+- After `placeOrder` with `mercadopago`, the server creates a preference and returns `payment_link` (`init_point`). It may be null with `link_error` (`PAYMENT_LINK_FAILED` | `PAYMENT_CONFIG_MISSING`); the order still exists.
+- The preference expires with the reservation and excludes `ticket` (offline) payments.
+- **`POST /api/mercadopago/notifications`** confirms: signature required, payment re-read from the API, then `confirm_payment_tx` only if `approved`, ARS and the amount equals `total_cents`. The return URL never confirms.
+- Repeats are detected by payment id, never by order status.
+- Approved money with no pending order (cancelled, already paid, no stock) is **not** applied: the id is stored in `orders.mp_extra_payment_id` and admins get a push. Refund or deliver by hand.
+- Retry: `checkout.createPaymentLink` with the order `access_token` while `pendiente_pago`.
+- Admins cannot confirm `mercadopago` orders by hand in the UI.
 
 ## Stock
 
@@ -72,7 +76,7 @@ available = stock_on_hand - sum(active reservation qty for variant)
 
 | From | To | Notes |
 |------|-----|--------|
-| `pendiente_pago` | `pago_confirmado`, `cancelado` | payway: confirm via webhook |
+| `pendiente_pago` | `pago_confirmado`, `cancelado` | mercadopago: confirm via webhook |
 | `pago_confirmado` | `preparando`, `cancelado` | |
 | `preparando` | `listo_retiro` | only if `shipping_method = pickup` |
 | `preparando` | `enviado` | only if shipping_method is andreani or andreani_sucursal |
@@ -88,7 +92,7 @@ Cancel reasons: `admin` | `expired`.
 ## Admin Web Push
 
 - Best-effort only (same as email): failures never fail `placeOrder` / `confirmPayment`.
-- Events: order created, payment confirmed, stock low on **checkout reservation** when quote-time `available` crosses into ≤ 2 (`before = line.available`, `after = available - qty`). Admin manual stock edits do **not** push in v1.
+- Events: order created, payment confirmed, payment to review (money with no pending order), stock low on **checkout reservation** when quote-time `available` crosses into ≤ 2 (`before = line.available`, `after = available - qty`). Admin manual stock edits do **not** push in v1.
 - No customer PII or `access_token` in push payloads.
 
 ## Domain error codes (`data.domainCode`)
@@ -105,7 +109,6 @@ Cancel reasons: `admin` | `expired`.
 | `RESERVATION_EXPIRED` | Action after reservation window |
 | `INVALID_TRANSITION` | Status machine violation |
 | `CONFLICT` | Concurrent update / conflict |
-| `PAYWAY_CONFIG_MISSING` | Payway env not configured |
-| `PAYWAY_LINK_FAILED` | Could not create payment link |
-| `PAYWAY_NOTIFICATION_INVALID` | Bad webhook / amount mismatch |
-| `INSTALLMENTS_NOT_ALLOWED` | Installments not in allow-list |
+| `PAYMENT_CONFIG_MISSING` | Mercado Pago env not configured |
+| `PAYMENT_LINK_FAILED` | Could not create the payment link |
+| `PAYMENT_NOTIFICATION_INVALID` | Could not read the notified payment |

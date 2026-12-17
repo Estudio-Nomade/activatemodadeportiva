@@ -1,6 +1,6 @@
 # Ops / deploy — Activate Moda Deportiva
 
-Checklist cloud + GitHub + Vercel. Actualizado **2026-10-09**.
+Checklist cloud + GitHub + Vercel. Actualizado **2026-12-17**.
 
 **Dominio de producción:** `https://activatemodadeportiva.com`  
 (`www` opcional; `NEXT_PUBLIC_APP_URL` debe ser el canónico sin slash final.)
@@ -29,8 +29,31 @@ JWT `ref` must be **`ujsrqqbl…` (double q)**.
 
 **Do not re-run** full `scripts/cloud-bootstrap.sql` if tables already exist (`42P07`).
 
-Payway SQL (if checkout fails with `invalid input value for enum payment_method: "payway"`):
-run `scripts/fix-payway-enum.sql` in SQL Editor (idempotent). Fresh empty project: full `scripts/cloud-bootstrap.sql` (includes payway) or migration `20261006120000_payway_checkout.sql`.
+Payway columns and tables stay as history. Fresh empty project: full `scripts/cloud-bootstrap.sql`.
+
+---
+
+## Mercado Pago rollout (en este orden)
+
+1. **SQL** — SQL Editor → `scripts/add-mercadopago.sql` → Run (idempotente). **Antes** de desplegar.
+2. **Env vars** en Vercel Production: `MP_ACCESS_TOKEN` (credencial productiva) y `NEXT_PUBLIC_APP_URL` canónica con `https` y sin redirect (si no es `https`, MP no recibe URL de retorno ni de aviso).
+3. **Deploy** de producción.
+4. **Secreto de webhook** — [Tus integraciones](https://www.mercadopago.com.ar/developers/panel/app) → la aplicación → Webhooks: URL `https://activatemodadeportiva.com/api/mercadopago/notifications`, evento **Pagos**. Copiar la clave secreta a `MP_WEBHOOK_SECRET` en Vercel y **volver a desplegar**.
+
+Hasta completar el paso 4 el webhook responde 503 y los pagos no se confirman solos: hacerlo en el momento, antes de anunciar el cobro con tarjeta.
+
+Después: borrar `PAYWAY_*` de Vercel. Los pedidos Payway pendientes vencen solos.
+
+### Checklist de lanzamiento (con la clienta)
+
+- [ ] MP acepta la primera preferencia (formato de fecha, si pide `expiration_date_from`, id `ticket` contra `GET /v1/payment_methods`).
+- [ ] Pago como invitado con tarjeta y pago con cuenta MP confirman el pedido.
+- [ ] Los avisos enviados a `notification_url` llegan firmados. Si no: dejar solo la URL del panel y quitar `notification_url` del código.
+- [ ] Probar con email y cuenta de comprador distintos de los del vendedor (MP suele rechazar pagarse a uno mismo).
+- [ ] "Sin interés" activado en la cuenta de MP si corresponde; máximo de cuotas en Admin → Config.
+- [ ] Los previews de Vercel con Deployment Protection bloquean el webhook salvo bypass.
+
+---
 
 ### Admin user (required before useful admin)
 
@@ -60,14 +83,8 @@ Team / project: **`activatemodadeportiva`** (not personal scopes).
 | `CRON_SECRET` | strong random (same value Vercel Cron will send) |
 | `EMAIL_FROM` | `Activate <noreply@activatemodadeportiva.com>` (domain verified in Resend) |
 | `RESEND_API_KEY` | production key |
-| `PAYWAY_PUBLIC_KEY` | from Payway |
-| `PAYWAY_PRIVATE_KEY` | from Payway |
-| `PAYWAY_SITE_ID` | from Payway |
-| `PAYWAY_ENV` | `production` (or `developer` until live keys) |
-| `PAYWAY_TEMPLATE_ID` | usually `1` |
-| `PAYWAY_INSTALLMENTS` | e.g. `1` (fallback; admin can set allow-list in DB) |
-
-Optional: `PAYWAY_GROUPER`, `PAYWAY_DEVELOPER` (defaults exist in code).
+| `MP_ACCESS_TOKEN` | production access token (Mercado Pago) |
+| `MP_WEBHOOK_SECRET` | secret key from Tus integraciones → Webhooks |
 
 ### Cron
 
@@ -80,14 +97,6 @@ Manual:
 curl -H "Authorization: Bearer $CRON_SECRET" \
   https://activatemodadeportiva.com/api/cron/expire-reservations
 ```
-
-### Payway panel
-
-Webhook / notification URL:
-
-`https://activatemodadeportiva.com/api/payway/notifications`
-
-Success/cancel return URLs should align with app (`/pedido/exito` and order token links use `NEXT_PUBLIC_APP_URL`).
 
 ---
 
@@ -120,14 +129,14 @@ Production deploys from `main` if Git integration is linked to team project.
 
 | # | Step | Who |
 |---|------|-----|
-| 1 | Commit/push ops fixes (gitignore, docs) | Dev |
+| 1 | Run `scripts/add-mercadopago.sql` (before any deploy) | Human (Dashboard) |
 | 2 | Create Auth admin user + `admin_profiles` row | Human (Dashboard) |
 | 3 | Vercel: domain `activatemodadeportiva.com` + DNS | Human |
-| 4 | Vercel env: `NEXT_PUBLIC_APP_URL` + Payway + Resend + `CRON_SECRET` | Human |
+| 4 | Vercel env: `NEXT_PUBLIC_APP_URL` + `MP_ACCESS_TOKEN` + Resend + `CRON_SECRET` | Human |
 | 5 | Deploy production (`main` or `vercel --prod`) | Human / CI |
-| 6 | Payway webhook URL → prod notifications route | Human |
+| 6 | MP webhook URL + `MP_WEBHOOK_SECRET`, redeploy | Human |
 | 7 | Smoke: home → checkout transfer; admin login; cron curl | Dev/Human |
-| 8 | Smoke Payway (if keys live) | Human |
+| 8 | Smoke Mercado Pago (launch checklist above) | Human |
 | 9 | Admin: CBU, WA, shipping, real catalog | Business (post-deploy OK) |
 
 ---
@@ -140,7 +149,7 @@ Production deploys from `main` if Git integration is linked to team project.
 4. Admin login → confirm payment  
 5. Admin: product + image + publish  
 6. Cron with `CRON_SECRET`  
-7. Payway card (if configured) → order leaves `pendiente_pago`  
+7. Mercado Pago payment (if configured) → order leaves `pendiente_pago`  
 8. Email received (Resend) or accept console until domain verified  
 
 ---
@@ -155,4 +164,4 @@ Production deploys from `main` if Git integration is linked to team project.
 
 ## Out of scope still
 
-Mercado Pago, fine-grained admin roles, native app.
+MP Bricks, refunds from the admin, fine-grained admin roles, native app.
