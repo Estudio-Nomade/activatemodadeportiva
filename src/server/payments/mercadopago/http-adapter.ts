@@ -25,6 +25,7 @@ export function createMercadoPagoHttpAdapter(
           "Content-Type": "application/json",
         },
         body: options.body === undefined ? undefined : JSON.stringify(options.body),
+        signal: AbortSignal.timeout(10_000),
       });
       status = res.status;
       text = await res.text();
@@ -90,11 +91,17 @@ export function createMercadoPagoHttpAdapter(
       );
       if (!json) return null;
       const { status, currency_id, transaction_amount, external_reference } = json;
+      // Docs say number, their sample response says string ("24.50").
+      const amount =
+        typeof transaction_amount === "number" ||
+        (typeof transaction_amount === "string" && transaction_amount.trim())
+          ? Number(transaction_amount)
+          : NaN;
       if (
         json.id == null ||
         typeof status !== "string" ||
         typeof currency_id !== "string" ||
-        typeof transaction_amount !== "number"
+        !Number.isFinite(amount)
       ) {
         throw new DomainError("PAYMENT_NOTIFICATION_INVALID", "Mercado Pago payment is incomplete");
       }
@@ -102,7 +109,7 @@ export function createMercadoPagoHttpAdapter(
         id: String(json.id),
         status,
         currency: currency_id,
-        amountCents: Math.round(transaction_amount * 100),
+        amountCents: Math.round(amount * 100),
         externalReference: typeof external_reference === "string" ? external_reference : null,
         installments: Math.max(1, Number(json.installments) || 1),
       };

@@ -26,6 +26,7 @@ function setup(status: number, body: unknown) {
     const [url, init] = fetchMock.mock.calls[0];
     return {
       url,
+      signal: init?.signal,
       headers: init?.headers as Record<string, string>,
       body: init?.body ? JSON.parse(init.body as string) : undefined,
     };
@@ -121,6 +122,27 @@ describe("getPayment", () => {
   it.each([undefined, 0])("defaults installments %s to 1", async (installments) => {
     const { mp } = setup(200, { ...payment, installments });
     await expect(mp.getPayment("9")).resolves.toMatchObject({ installments: 1 });
+  });
+
+  it("accepts transaction_amount as a numeric string", async () => {
+    const { mp } = setup(200, { ...payment, transaction_amount: "24.50" });
+    await expect(mp.getPayment("9")).resolves.toMatchObject({ amountCents: 2450 });
+  });
+
+  it.each(["", "  ", "abc", null, true])("rejects transaction_amount %j", async (amount) => {
+    const { mp } = setup(200, { ...payment, transaction_amount: amount });
+    await expect(mp.getPayment("9")).rejects.toMatchObject({
+      code: "PAYMENT_NOTIFICATION_INVALID",
+    });
+  });
+
+  it("gives up after 10 seconds", async () => {
+    const timeout = vi.spyOn(AbortSignal, "timeout");
+    const { mp, sent } = setup(200, payment);
+    await mp.getPayment("9");
+    expect(timeout).toHaveBeenCalledWith(10_000);
+    expect(sent().signal).toBe(timeout.mock.results[0].value);
+    timeout.mockRestore();
   });
 
   it("returns null on 404", async () => {
