@@ -29,7 +29,8 @@ JWT `ref` must be **`ujsrqqbl…` (double q)**.
 
 **Do not re-run** full `scripts/cloud-bootstrap.sql` if tables already exist (`42P07`).
 
-Payway SQL (only if a fresh empty project): `supabase/migrations/20261006120000_payway_checkout.sql` in SQL Editor.
+Payway SQL (if checkout fails with `invalid input value for enum payment_method: "payway"`):
+run `scripts/fix-payway-enum.sql` in SQL Editor (idempotent). Fresh empty project: full `scripts/cloud-bootstrap.sql` (includes payway) or migration `20261006120000_payway_checkout.sql`.
 
 ### Admin user (required before useful admin)
 

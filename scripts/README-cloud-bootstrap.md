@@ -25,6 +25,15 @@ SUPABASE_SERVICE_ROLE_KEY=<service_role jwt>
 
 Note: JWT `ref` is `ujsrqqbl…` (double **q**). Host `ujsrqbl…` (one q) does not resolve.
 
+## Existing cloud without payway
+
+If checkout fails with `invalid input value for enum payment_method: "payway"`:
+
+1. SQL Editor → paste `scripts/fix-payway-enum.sql` → Run
+2. Confirm result includes `payway` in enum labels
+
+Do **not** re-run full `cloud-bootstrap.sql` on a non-empty project.
+
 ## After bootstrap
 
 ```bash
