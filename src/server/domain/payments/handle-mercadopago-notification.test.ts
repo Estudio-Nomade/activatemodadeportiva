@@ -192,6 +192,20 @@ describe("handleMercadoPagoNotification", () => {
     expect(await stock()).toBe(5);
   });
 
+  it.each([
+    ["another amount", (o: Order) => ({ amountCents: o.total_cents - 100 })],
+    ["another currency", () => ({ currency: "USD" })],
+  ])("always flags a payment on a cancelled order: %s", async (_name, over) => {
+    const order = await makeOrder();
+    await cancelOrder(order.id, "expired", { db, email: consoleEmail, push: consolePush });
+    await expect(notify(paymentFor(order, over(order)))).resolves.toBe("unexpected_payment");
+    expect(await row(order)).toMatchObject({
+      status: "cancelado",
+      mp_extra_payment_id: "1001",
+    });
+    expect(reviewPushes()).toBe(1);
+  });
+
   it("flags a second payment on a paid order", async () => {
     const order = await makeOrder();
     await notify(paymentFor(order));

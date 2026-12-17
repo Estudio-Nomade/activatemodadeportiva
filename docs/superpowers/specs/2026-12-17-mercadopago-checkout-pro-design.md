@@ -66,7 +66,8 @@ MP reintenta todo lo que no sea 200/201 durante días, así que cada caso tiene 
 | Caso | Respuesta y efecto |
 |---|---|
 | `external_reference` ausente o que no es UUID (cobro ajeno a la web) | 200, se registra. Se valida el formato antes de consultar la base |
-| Pedido inexistente, o monto/moneda distintos | 200, se registra el error, no confirma |
+| Pedido inexistente, o monto/moneda distintos en un pedido no cancelado | 200, se registra el error, no confirma |
+| Pago aprobado sobre un pedido cancelado, con cualquier monto o moneda | 200, se guarda y alerta como pago sin pedido |
 | Estado distinto de `approved` | 200, sin efecto |
 | Id igual a `orders.mp_extra_payment_id`, o a `orders.mp_payment_id` con el pedido ni pendiente ni cancelado (repetido, aunque ya esté `preparando` o `enviado`) | 200, sin efecto |
 | `INVALID_TRANSITION` al confirmar (carrera con el vencimiento u otro aviso) | Se relee el pedido y se vuelve a clasificar |

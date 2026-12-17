@@ -85,7 +85,9 @@ async function settle(
   ) {
     return "already_processed";
   }
-  if (payment.currency !== "ARS" || payment.amountCents !== order.total_cents) {
+  // On a cancelled order any approved money is flagged, whatever the amount.
+  const mismatch = payment.currency !== "ARS" || payment.amountCents !== order.total_cents;
+  if (mismatch && order.status !== "cancelado") {
     return "amount_mismatch";
   }
 
