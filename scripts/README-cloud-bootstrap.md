@@ -34,6 +34,12 @@ If checkout fails with `invalid input value for enum payment_method: "payway"`:
 
 Do **not** re-run full `cloud-bootstrap.sql` on a non-empty project.
 
+## Existing cloud without Mercado Pago
+
+Run **before** deploying the Mercado Pago code:
+
+1. SQL Editor → paste `scripts/add-mercadopago.sql` → Run (safe to run again)
+
 ## After bootstrap
 
 ```bash
