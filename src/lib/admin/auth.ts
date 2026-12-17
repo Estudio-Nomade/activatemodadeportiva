@@ -157,6 +157,7 @@ export const ORDER_STATUS_LABEL: Record<string, string> = {
 export const PAYMENT_METHOD_LABEL: Record<string, string> = {
   transfer: "Transferencia",
   cash: "Efectivo",
+  mercadopago: "Mercado Pago",
   payway: "Payway",
 };
 

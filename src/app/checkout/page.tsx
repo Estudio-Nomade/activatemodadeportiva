@@ -10,7 +10,7 @@ import { formatArsCents } from "@/lib/format/money";
 import { trpc } from "@/lib/trpc/client";
 
 type Ship = "pickup" | "andreani" | "andreani_sucursal";
-type Pay = "payway" | "transfer" | "cash";
+type Pay = "mercadopago" | "transfer" | "cash";
 
 type FieldErrors = Partial<
   Record<
@@ -37,7 +37,6 @@ export default function CheckoutPage() {
 
   const [shippingMethod, setShippingMethod] = useState<Ship>("pickup");
   const [paymentMethod, setPaymentMethod] = useState<Pay>("transfer");
-  const [installmentsChoice, setInstallmentsChoice] = useState<number | null>(null);
   const [customerName, setCustomerName] = useState("");
   const [phone, setPhone] = useState("");
   const [email, setEmail] = useState("");
@@ -53,15 +52,7 @@ export default function CheckoutPage() {
   const [formError, setFormError] = useState<string | null>(null);
   const [stockBlock, setStockBlock] = useState(false);
 
-  const installmentOptions = settings.data?.payway_installments?.length
-    ? settings.data.payway_installments
-    : [1];
-  const installments =
-    installmentsChoice != null && installmentOptions.includes(installmentsChoice)
-      ? installmentsChoice
-      : (installmentOptions[0] ?? 1);
-
-  // Cash only with pickup. Transfer + Payway work with either shipping method.
+  // Cash only with pickup. Transfer + Mercado Pago work with either shipping method.
   const effectivePayment: Pay =
     paymentMethod === "cash" && shippingMethod !== "pickup" ? "transfer" : paymentMethod;
 
@@ -112,7 +103,6 @@ export default function CheckoutPage() {
         shippingMethod,
         paymentMethod: effectivePayment,
         shippingAddress,
-        installments: effectivePayment === "payway" ? installments : 1,
       });
     }, 250);
     return () => clearTimeout(t);
@@ -121,7 +111,6 @@ export default function CheckoutPage() {
     cartInput,
     shippingMethod,
     effectivePayment,
-    installments,
     line1,
     city,
     postalCode,
@@ -185,7 +174,6 @@ export default function CheckoutPage() {
         lines: cartInput,
         shippingMethod,
         paymentMethod: effectivePayment,
-        installments: effectivePayment === "payway" ? installments : 1,
         customerName: customerName.trim(),
         phone: phone.trim(),
         email: email.trim(),
@@ -195,24 +183,18 @@ export default function CheckoutPage() {
       if (typeof window !== "undefined" && order.access_token) {
         window.sessionStorage.setItem(`order_token_${order.code}`, order.access_token);
       }
-      // Payway hosted link only when paying with card.
-      if (effectivePayment === "payway" && order.payment_link) {
+      if (effectivePayment === "mercadopago" && order.payment_link) {
         window.location.assign(order.payment_link);
         return;
       }
-      if (effectivePayment === "payway" && order.link_error) {
-        setFormError(
-          "No pudimos abrir Payway. Completá el pago desde el seguimiento del pedido.",
-        );
-      }
-      router.push(`/pedido?token=${encodeURIComponent(order.access_token)}`);
+      // The tracking page shows the link error: this one unmounts once the cart is empty.
+      const linkError = order.link_error ? "&link_error=1" : "";
+      router.push(`/pedido?token=${encodeURIComponent(order.access_token)}${linkError}`);
     } catch (e) {
       const code = domainCode(e);
       if (code === "STOCK_INSUFFICIENT") {
         setStockBlock(true);
         setFormError("Stock insuficiente. Revisá el carrito.");
-      } else if (code === "INSTALLMENTS_NOT_ALLOWED") {
-        setFormError("Cuotas no disponibles. Elegí otra opción.");
       } else if (code === "INVALID_PAYMENT_SHIPPING_COMBO") {
         setFormError("Efectivo solo está disponible con retiro en local.");
       } else if (code === "VALIDATION_ERROR") {
@@ -463,34 +445,16 @@ export default function CheckoutPage() {
             <input
               type="radio"
               name="pay"
-              checked={effectivePayment === "payway"}
-              onChange={() => setPaymentMethod("payway")}
+              checked={effectivePayment === "mercadopago"}
+              onChange={() => setPaymentMethod("mercadopago")}
             />
             <span>
-              <span className="font-semibold">Tarjeta / Payway</span>
+              <span className="font-semibold">Tarjeta / Mercado Pago</span>
               <span className="mt-0.5 block text-xs text-muted">
-                Formulario seguro online · sin descuento por transferencia
+                Con tu cuenta o como invitado · cuotas en Mercado Pago
               </span>
             </span>
           </label>
-
-          {effectivePayment === "payway" ? (
-            <div className="field border-t border-border pt-3">
-              <label htmlFor="installments">Cuotas</label>
-              <select
-                id="installments"
-                value={installments}
-                onChange={(e) => setInstallmentsChoice(Number(e.target.value))}
-                className="min-h-12 w-full rounded-[12px] border border-border bg-bg px-3"
-              >
-                {installmentOptions.map((n) => (
-                  <option key={n} value={n}>
-                    {n === 1 ? "1 cuota (contado)" : `${n} cuotas`}
-                  </option>
-                ))}
-              </select>
-            </div>
-          ) : null}
 
           {effectivePayment === "transfer" ? (
             <div className="space-y-1 border-t border-border pt-3 text-sm text-muted">
@@ -608,11 +572,11 @@ export default function CheckoutPage() {
           onClick={onConfirm}
         >
           {placeMut.isPending
-            ? effectivePayment === "payway"
-              ? "Redirigiendo a Payway…"
+            ? effectivePayment === "mercadopago"
+              ? "Redirigiendo a Mercado Pago…"
               : "Confirmando…"
-            : effectivePayment === "payway"
-              ? "Pagar con Payway"
+            : effectivePayment === "mercadopago"
+              ? "Pagar con Mercado Pago"
               : effectivePayment === "transfer"
                 ? "Confirmar pedido (transferencia)"
                 : "Confirmar pedido (efectivo)"}

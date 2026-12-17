@@ -64,7 +64,7 @@ export function OrderStatusBanner({
         </>
       ) : (
         <>
-          Reservamos tu stock 24 h. Completá el pago en Payway antes de que venza la reserva
+          Reservamos tu stock 24 h. Completá el pago{paymentMethod === "mercadopago" ? " en Mercado Pago" : ""} antes de que venza la reserva
           {untilBit}.
         </>
       );

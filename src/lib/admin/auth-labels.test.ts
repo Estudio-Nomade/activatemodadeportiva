@@ -5,6 +5,8 @@ describe("paymentMethodLabel", () => {
   it("maps known methods to Spanish", () => {
     expect(paymentMethodLabel("transfer")).toBe("Transferencia");
     expect(paymentMethodLabel("cash")).toBe("Efectivo");
+    expect(paymentMethodLabel("mercadopago")).toBe("Mercado Pago");
+    // Historic orders
     expect(paymentMethodLabel("payway")).toBe("Payway");
   });
 

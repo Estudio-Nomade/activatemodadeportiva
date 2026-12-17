@@ -1,13 +1,15 @@
 "use client";
 
-import { Suspense, useEffect, useMemo, useState } from "react";
+import { Suspense, useEffect, useState, useSyncExternalStore } from "react";
 import { useSearchParams } from "next/navigation";
 import { OrderStatusBanner } from "@/components/store/order-status-banner";
 import {
   OrderTimeline,
   orderStatusLabel,
 } from "@/components/store/order-timeline";
+import { paymentMethodLabel } from "@/lib/admin/auth";
 import { formatArsCents } from "@/lib/format/money";
+import { isPaymentReturnPending } from "@/lib/payments/return-status";
 import { shippingMethodLabel } from "@/lib/shipping/method-labels";
 import { domainCode, errorMessage } from "@/lib/errors";
 import { trpc } from "@/lib/trpc/client";
@@ -41,6 +43,8 @@ type TrackOrder = {
   /** Only present on getByToken — never rely on this from getByCode. */
   access_token?: string;
 };
+
+const noSubscribe = () => () => undefined;
 
 function TrackInner() {
   const sp = useSearchParams();
@@ -84,11 +88,17 @@ function TrackInner() {
   const confirmProof = trpc.orders.uploadPaymentProof.useMutation();
   const payLinkMut = trpc.checkout.createPaymentLink.useMutation();
 
-  const tokenForActions = useMemo(() => {
-    if (activeToken) return activeToken;
-    if (order?.access_token) return order.access_token;
-    return "";
-  }, [activeToken, order]);
+  // Checkout saved the token here; a lookup by code never returns it.
+  const storedToken = useSyncExternalStore(
+    noSubscribe,
+    () => (order ? (window.sessionStorage.getItem(`order_token_${order.code}`) ?? "") : ""),
+    () => "",
+  );
+  const tokenForActions = activeToken || order?.access_token || storedToken;
+
+  const mpPending =
+    order?.status === "pendiente_pago" && order.payment_method === "mercadopago";
+  const confirming = mpPending && order.code === initialCode && isPaymentReturnPending(sp);
 
   useEffect(() => {
     if (!toast) return;
@@ -253,13 +263,32 @@ function TrackInner() {
             </div>
           </div>
 
-          <OrderStatusBanner
-            status={order.status}
-            paymentMethod={order.payment_method}
-            shippingMethod={order.shipping_method}
-            reservationExpiresAt={order.reservation_expires_at}
-            cancelReason={order.cancel_reason}
-          />
+          {confirming ? (
+            <div
+              className="space-y-3 rounded-[16px] border border-border bg-accent-soft p-4"
+              role="status"
+            >
+              <p className="text-sm font-semibold">
+                Estamos confirmando tu pago. Puede demorar unos minutos.
+              </p>
+              <button
+                type="button"
+                className="btn btn-secondary"
+                disabled={loading}
+                onClick={() => void refreshTrackedOrder()}
+              >
+                {loading ? "Actualizando…" : "Actualizar"}
+              </button>
+            </div>
+          ) : (
+            <OrderStatusBanner
+              status={order.status}
+              paymentMethod={order.payment_method}
+              shippingMethod={order.shipping_method}
+              reservationExpiresAt={order.reservation_expires_at}
+              cancelReason={order.cancel_reason}
+            />
+          )}
 
           {order.status !== "cancelado" ? (
             <div className="rounded-[16px] border border-border bg-surface p-4">
@@ -290,39 +319,51 @@ function TrackInner() {
               <span>{formatArsCents(order.total_cents)}</span>
             </div>
             <p className="pt-1 text-xs text-muted">
-              {order.payment_method === "payway"
-                ? "Payway"
-                : order.payment_method === "cash"
-                  ? "Efectivo"
-                  : "Transferencia"}
+              {paymentMethodLabel(order.payment_method)}
               {" · "}
               {shippingMethodLabel(order.shipping_method)}
             </p>
           </div>
 
-          {order.status === "pendiente_pago" &&
-          order.payment_method === "payway" &&
-          tokenForActions ? (
+          {mpPending && !confirming ? (
             <div className="space-y-3 rounded-[16px] border border-border bg-surface p-4">
               <p className="text-sm font-semibold">Completar pago</p>
-              <p className="text-xs text-muted">
-                Te redirigimos al formulario seguro de Payway.
-              </p>
-              <button
-                type="button"
-                className="btn btn-primary"
-                disabled={payLinkMut.isPending}
-                onClick={async () => {
-                  try {
-                    const res = await payLinkMut.mutateAsync({ token: tokenForActions });
-                    window.location.assign(res.payment_link);
-                  } catch (e) {
-                    setToast(errorMessage(e, "No se pudo abrir Payway"));
-                  }
-                }}
-              >
-                {payLinkMut.isPending ? "Abriendo…" : "Pagar con Payway"}
-              </button>
+              {sp.get("link_error") ? (
+                <p className="text-sm text-danger" role="alert">
+                  No pudimos abrir Mercado Pago. Completá el pago desde acá.
+                </p>
+              ) : null}
+              {tokenForActions ? (
+                <>
+                  <p className="text-xs text-muted">
+                    Te redirigimos a Mercado Pago: pagás con tarjeta o con tu cuenta.
+                  </p>
+                  <button
+                    type="button"
+                    className="btn btn-primary"
+                    disabled={payLinkMut.isPending}
+                    onClick={async () => {
+                      try {
+                        const res = await payLinkMut.mutateAsync({ token: tokenForActions });
+                        window.location.assign(res.payment_link);
+                      } catch (e) {
+                        // Provider failures carry internal English details: never show those.
+                        setToast(
+                          domainCode(e)?.startsWith("PAYMENT_")
+                            ? "No pudimos abrir Mercado Pago. Probá de nuevo en unos minutos."
+                            : errorMessage(e, "No se pudo abrir Mercado Pago"),
+                        );
+                      }
+                    }}
+                  >
+                    {payLinkMut.isPending ? "Abriendo…" : "Pagar con Mercado Pago"}
+                  </button>
+                </>
+              ) : (
+                <p className="text-xs text-muted">
+                  Para pagar, usá el link del email de confirmación del pedido.
+                </p>
+              )}
             </div>
           ) : null}
 
