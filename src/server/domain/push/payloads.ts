@@ -39,6 +39,19 @@ export function paymentConfirmedPayload(input: {
   };
 }
 
+export function paymentReviewPayload(input: {
+  orderId: string;
+  code: string;
+}): AdminPushPayload {
+  return {
+    event: "order.payment_review",
+    title: "Revisar pago",
+    body: `${input.code} · pago recibido sin pedido pendiente`,
+    url: assertAdminDeepLink(`/admin/pedidos/${input.orderId}`),
+    tag: `order-${input.orderId}-review`,
+  };
+}
+
 export function stockLowPayload(input: {
   productId: string;
   variantId: string;

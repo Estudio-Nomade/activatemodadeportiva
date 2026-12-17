@@ -68,14 +68,14 @@ MP reintenta todo lo que no sea 200/201 durante días, así que cada caso tiene 
 | `external_reference` ausente o que no es UUID (cobro ajeno a la web) | 200, se registra. Se valida el formato antes de consultar la base |
 | Pedido inexistente, o monto/moneda distintos | 200, se registra el error, no confirma |
 | Estado distinto de `approved` | 200, sin efecto |
-| Id igual a `orders.mp_payment_id` (repetido, aunque el pedido ya esté `preparando` o `enviado`) | 200, sin efecto |
+| Id igual a `orders.mp_extra_payment_id`, o a `orders.mp_payment_id` con el pedido ni pendiente ni cancelado (repetido, aunque ya esté `preparando` o `enviado`) | 200, sin efecto |
 | `INVALID_TRANSITION` al confirmar (carrera con el vencimiento u otro aviso) | Se relee el pedido y se vuelve a clasificar |
 | `STOCK_INSUFFICIENT` al confirmar (el admin bajó el stock) | 200, alerta al admin como pago sin pedido |
 | API de MP o base caídas | 5xx, para que reintente |
 
 Los repetidos se detectan por id de pago, nunca por estado del pedido.
 
-**Pago aprobado sin pedido que lo espere** (pedido cancelado o ya pagado con otro pago): no cambia el estado ni el stock; se guarda el id del pago en el pedido, se manda push al admin y el detalle del pedido muestra un aviso "Pago recibido: devolver desde Mercado Pago o entregar a mano". El push solo llega a admins suscriptos; el aviso en el pedido queda siempre. Un segundo pago se guarda en `orders.mp_extra_payment_id`, sin pisar el que confirmó el pedido.
+**Pago aprobado sin pedido que lo espere** (pedido cancelado o ya pagado con otro pago): no cambia el estado ni el stock; se guarda el id del pago en el pedido, se manda push al admin y el detalle del pedido muestra un aviso "Pago recibido: devolver desde Mercado Pago o entregar a mano". El push solo llega a admins suscriptos; el aviso en el pedido queda siempre. Todo pago inesperado (tardío o segundo), incluso sobre un pedido cancelado, se guarda en `orders.mp_extra_payment_id`; `mp_payment_id` solo tiene el pago que reclamó un pedido pendiente. Así los avisos repetidos se detectan por id. Se guarda un solo pago extra por pedido: un tercero lo pisa (todos quedan en `mp_webhook_events`).
 
 ## 7. Cambios
 

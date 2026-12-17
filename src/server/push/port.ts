@@ -1,6 +1,7 @@
 export type AdminPushEvent =
   | "order.created"
   | "order.payment_confirmed"
+  | "order.payment_review"
   | "stock.low";
 
 export type AdminPushPayload = {
