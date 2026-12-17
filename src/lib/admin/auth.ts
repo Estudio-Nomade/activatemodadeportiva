@@ -153,22 +153,14 @@ export const ORDER_STATUS_LABEL: Record<string, string> = {
   cancelado: "Cancelado",
 };
 
-/** Buyer-facing ES labels for payment_method enum values. */
-export const PAYMENT_METHOD_LABEL: Record<string, string> = {
-  transfer: "Transferencia",
-  cash: "Efectivo",
-  payway: "Payway",
-};
-
+export {
+  PAYMENT_METHOD_LABEL,
+  paymentMethodLabel,
+} from "@/lib/payments/method-labels";
 export {
   SHIPPING_METHOD_LABEL,
   shippingMethodLabel,
 } from "@/lib/shipping/method-labels";
-
-export function paymentMethodLabel(method: string | null | undefined): string {
-  if (!method) return "—";
-  return PAYMENT_METHOD_LABEL[method] ?? method;
-}
 
 export const PENDING_STATUSES = ["pendiente_pago"] as const;
 export const IN_PROGRESS_STATUSES = [

@@ -1,3 +1,4 @@
+import { paymentMethodLabel } from "@/lib/payments/method-labels";
 import { assertAdminDeepLink } from "./admin-url";
 import type { AdminPushPayload } from "@/server/push/port";
 
@@ -16,7 +17,7 @@ export function orderCreatedPayload(input: {
   totalCents: number;
   paymentMethod?: string;
 }): AdminPushPayload {
-  const method = input.paymentMethod ? ` · ${input.paymentMethod}` : "";
+  const method = input.paymentMethod ? ` · ${paymentMethodLabel(input.paymentMethod)}` : "";
   return {
     event: "order.created",
     title: "Nuevo pedido",
@@ -36,6 +37,19 @@ export function paymentConfirmedPayload(input: {
     body: input.code,
     url: assertAdminDeepLink(`/admin/pedidos/${input.orderId}`),
     tag: `order-${input.orderId}-paid`,
+  };
+}
+
+export function paymentReviewPayload(input: {
+  orderId: string;
+  code: string;
+}): AdminPushPayload {
+  return {
+    event: "order.payment_review",
+    title: "Revisar pago",
+    body: `${input.code} · pago recibido sin pedido pendiente`,
+    url: assertAdminDeepLink(`/admin/pedidos/${input.orderId}`),
+    tag: `order-${input.orderId}-review`,
   };
 }
 

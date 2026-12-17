@@ -58,8 +58,7 @@ Without a valid admin profile → tRPC `UNAUTHORIZED` or `FORBIDDEN`.
 const quote = await client.checkout.quote.mutate({
   lines: [{ variantId: "...", qty: 1 }],
   shippingMethod: "pickup",
-  paymentMethod: "payway",
-  installments: 1,
+  paymentMethod: "mercadopago",
 });
 // use quote.totalCents for display only — never send totals back to charge
 ```
@@ -70,14 +69,14 @@ const quote = await client.checkout.quote.mutate({
 const order = await client.checkout.placeOrder.mutate({
   lines: [{ variantId: "...", qty: 1 }],
   shippingMethod: "andreani",
-  paymentMethod: "payway",
-  installments: 1,
+  paymentMethod: "mercadopago",
   customerName: "Ana",
   phone: "+54...",
   email: "ana@example.com",
   // required when shippingMethod === "andreani"
   shippingAddress: { line1: "Calle 123", city: "La Plata", postalCode: "1900" },
 });
+// mercadopago: redirect to order.payment_link (null => see order.link_error)
 // Keep order.access_token only from placeOrder / email magic link — never from getByCode
 ```
 

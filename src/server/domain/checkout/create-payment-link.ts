@@ -1,103 +1,88 @@
 import type { ServiceClient } from "@/server/db/supabase";
 import { DomainError } from "@/server/domain/errors";
-import { selectOrderForPaywayLink } from "@/server/domain/orders/order-select";
-import type { PaywayPort } from "@/server/payments/payway/port";
+import type { MercadoPagoPort } from "@/server/payments/mercadopago/port";
 
 export type CreatePaymentLinkDeps = {
   db: ServiceClient;
-  payway: PaywayPort;
+  mp: MercadoPagoPort;
   appBaseUrl: string;
   now?: Date;
 };
 
-function baseUrl(url: string): string {
-  return url.replace(/\/$/, "");
+export async function createOrderPaymentLink(
+  order: {
+    id: string;
+    code: string;
+    email: string;
+    total_cents: number;
+    reservation_expires_at: string;
+  },
+  deps: { db: ServiceClient; mp: MercadoPagoPort; appBaseUrl: string },
+): Promise<string> {
+  const { data: settings } = await deps.db
+    .from("store_settings")
+    .select("mp_max_installments")
+    .eq("id", 1)
+    .maybeSingle();
+
+  const app = deps.appBaseUrl.replace(/\/$/, "");
+  const { paymentLink } = await deps.mp.createPreference({
+    orderId: order.id,
+    code: order.code,
+    amountCents: order.total_cents,
+    maxInstallments: settings?.mp_max_installments ?? 1,
+    customerEmail: order.email,
+    expiresAt: order.reservation_expires_at,
+    returnUrl: `${app}/pedido?code=${encodeURIComponent(order.code)}`,
+    notificationUrl: `${app}/api/mercadopago/notifications`,
+  });
+  return paymentLink;
 }
 
 export async function createPaymentLink(
   input: { token: string },
   deps: CreatePaymentLinkDeps,
 ): Promise<{ payment_link: string }> {
-  const { data: orderRaw, error } = await selectOrderForPaywayLink(deps.db, input.token);
+  const { data: order, error } = await deps.db
+    .from("orders")
+    .select(
+      "id, code, email, status, payment_method, total_cents, reservation_expires_at, mp_payment_id, mp_extra_payment_id",
+    )
+    .eq("access_token", input.token)
+    .maybeSingle();
 
-  if (error || !orderRaw) {
+  if (error || !order) {
     throw new DomainError("ORDER_NOT_FOUND", "Order not found");
   }
-
-  const order = orderRaw as {
-    id: string;
-    code: string;
-    email: string;
-    status: string;
-    payment_method: string;
-    total_cents: number;
-    access_token: string;
-    reservation_expires_at: string | null;
-    payway_site_transaction_id?: string | null;
-    payway_link_attempt?: number;
-    installments?: number;
-  };
 
   if (order.status !== "pendiente_pago") {
     throw new DomainError("ORDER_NOT_PENDING", "Order is not pending payment");
   }
 
-  if (order.payment_method !== "payway") {
-    throw new DomainError("VALIDATION_ERROR", "Order is not a Payway payment");
+  if (order.payment_method !== "mercadopago") {
+    throw new DomainError("VALIDATION_ERROR", "Order is not a Mercado Pago payment");
+  }
+
+  // Approved money already arrived: a new preference would charge twice.
+  if (order.mp_payment_id || order.mp_extra_payment_id) {
+    throw new DomainError("ORDER_NOT_PENDING", "Order already has a payment");
   }
 
   const now = deps.now ?? new Date();
-  if (
-    order.reservation_expires_at &&
-    new Date(order.reservation_expires_at).getTime() < now.getTime()
-  ) {
+  const expiresAt = order.reservation_expires_at;
+  if (!expiresAt || new Date(expiresAt).getTime() < now.getTime()) {
     throw new DomainError("RESERVATION_EXPIRED", "Reservation window expired");
   }
 
-  const siteTransactionId = order.payway_site_transaction_id ?? order.id;
-  const attempt = (order.payway_link_attempt ?? 0) + 1;
-  const app = baseUrl(deps.appBaseUrl);
-  // Payway checkout rejects success/cancel URLs longer than 100 chars (misleading cancel_url error).
-  const returnUrl = `${app}/pedido?code=${encodeURIComponent(order.code)}`;
-
-  const { data: items } = await deps.db
-    .from("order_items")
-    .select("variant_id, product_name, color, size, unit_price_cents, qty")
-    .eq("order_id", order.id);
-
-  let link;
   try {
-    link = await deps.payway.createCheckoutLink({
-      siteTransactionId,
-      amountCents: order.total_cents,
-      currency: "ARS",
-      installments: order.installments ?? 1,
-      description: `Pedido ${order.code}`,
-      customerEmail: order.email,
-      successUrl: returnUrl,
-      cancelUrl: returnUrl,
-      notificationsUrl: `${app}/api/payway/notifications`,
-      products: (items ?? []).map((l) => ({
-        id: l.variant_id ?? "item",
-        quantity: l.qty,
-        valueCents: l.unit_price_cents * l.qty,
-        description: `${l.product_name} ${l.color} ${l.size}`.trim(),
-      })),
-    });
+    return {
+      payment_link: await createOrderPaymentLink(
+        { ...order, reservation_expires_at: expiresAt },
+        deps,
+      ),
+    };
   } catch (e) {
     if (e instanceof DomainError) throw e;
-    throw new DomainError("PAYWAY_LINK_FAILED", "Could not create Payway payment link");
+    throw new DomainError("PAYMENT_LINK_FAILED", "Could not create Mercado Pago payment link");
   }
-
-  await deps.db
-    .from("orders")
-    .update({
-      payway_site_transaction_id: siteTransactionId,
-      payway_link_attempt: attempt,
-      payway_payment_id: link.paywayPaymentId ?? undefined,
-      updated_at: now.toISOString(),
-    })
-    .eq("id", order.id);
-
-  return { payment_link: link.paymentLink };
 }

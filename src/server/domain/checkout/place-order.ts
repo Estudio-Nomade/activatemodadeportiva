@@ -9,14 +9,11 @@ import {
 import { sendAdminPushBestEffort } from "@/server/domain/push/send-best-effort";
 import type { PaymentMethod, ShippingMethod } from "@/server/domain/pricing/calculate-totals";
 import type { EmailPort } from "@/server/email/port";
-import type { PaywayPort } from "@/server/payments/payway/port";
+import type { MercadoPagoPort } from "@/server/payments/mercadopago/port";
 import type { PushPort } from "@/server/push/port";
 import { assertShippingAddress } from "./address";
 import { generateAccessToken, generateOrderCode } from "./code";
-import {
-  assertInstallmentsAllowed,
-  parseInstallmentsAllowList,
-} from "./installments";
+import { createOrderPaymentLink } from "./create-payment-link";
 import { mergeLinesByVariant } from "./merge-lines";
 import { quote, type QuoteLineInput, type QuoteLineResult } from "./quote";
 
@@ -28,7 +25,6 @@ export type PlaceOrderInput = {
   paymentMethod: PaymentMethod;
   shippingAddress: Record<string, unknown> | null;
   lines: QuoteLineInput[];
-  installments?: number;
 };
 
 export type PlaceOrderResult = {
@@ -53,13 +49,13 @@ export type PlaceOrderResult = {
   cancelled_at: string | null;
   installments?: number;
   payment_link: string | null;
-  link_error: "PAYWAY_LINK_FAILED" | "PAYWAY_CONFIG_MISSING" | null;
+  link_error: "PAYMENT_LINK_FAILED" | "PAYMENT_CONFIG_MISSING" | null;
 };
 
 export type PlaceOrderDeps = {
   db: ServiceClient;
   email: EmailPort;
-  payway: PaywayPort;
+  mp: MercadoPagoPort;
   push: PushPort;
   appBaseUrl: string;
   now?: Date;
@@ -79,10 +75,6 @@ function mapRpcError(error: { message: string; code?: string; details?: string }
   throw new DomainError("VALIDATION_ERROR", error.message);
 }
 
-function baseUrl(url: string): string {
-  return url.replace(/\/$/, "");
-}
-
 export async function placeOrder(
   input: PlaceOrderInput,
   deps: PlaceOrderDeps,
@@ -94,33 +86,14 @@ export async function placeOrder(
   assertShippingAddress(input.shippingMethod, input.shippingAddress);
   const lines = mergeLinesByVariant(input.lines);
 
-  const settingsSelect = async (columns: string) =>
-    deps.db.from("store_settings").select(columns).eq("id", 1).single();
-
-  let { data: settings, error: settingsError } = await settingsSelect(
-    "payway_installments, transfer_cbu_alias_text",
-  );
-
-  // Cloud may lag payway migration — still allow transfer/cash checkout.
-  if (
-    settingsError &&
-    (settingsError.message ?? "").toLowerCase().includes("payway_installments")
-  ) {
-    ({ data: settings, error: settingsError } = await settingsSelect("transfer_cbu_alias_text"));
-  }
+  const { data: settings, error: settingsError } = await deps.db
+    .from("store_settings")
+    .select("transfer_cbu_alias_text")
+    .eq("id", 1)
+    .single();
 
   if (settingsError || !settings) {
     throw new DomainError("VALIDATION_ERROR", "Store settings not found");
-  }
-
-  // Cash is always single-shot (pay at pickup). Installment allow-list is Payway-only.
-  const installments =
-    input.paymentMethod === "payway" ? (input.installments ?? 1) : 1;
-  if (input.paymentMethod === "payway") {
-    const allowList = parseInstallmentsAllowList(
-      (settings as { payway_installments?: number[] | null }).payway_installments,
-    );
-    assertInstallmentsAllowed(installments, allowList);
   }
 
   const priced = await quote(
@@ -150,7 +123,8 @@ export async function placeOrder(
     shipping_cents: priced.shippingCents,
     total_cents: priced.totalCents,
     reservation_expires_at: expiresAt.toISOString(),
-    installments,
+    // Chosen later inside Mercado Pago; the webhook stores the real value.
+    installments: 1,
     lines: priced.lines.map((l) => ({
       variant_id: l.variantId,
       qty: l.qty,
@@ -183,62 +157,24 @@ export async function placeOrder(
   let payment_link: string | null = null;
   let link_error: PlaceOrderResult["link_error"] = null;
 
-  if (order.payment_method === "payway") {
-    const siteTransactionId = order.id;
-    await deps.db
-      .from("orders")
-      .update({
-        payway_site_transaction_id: siteTransactionId,
-        payway_link_attempt: 1,
-        updated_at: new Date().toISOString(),
-      })
-      .eq("id", order.id);
-
-    const app = baseUrl(deps.appBaseUrl);
-    // Payway checkout rejects success/cancel URLs longer than 100 chars (misleading cancel_url error).
-    const returnUrl = `${app}/pedido?code=${encodeURIComponent(order.code)}`;
-
+  if (order.payment_method === "mercadopago") {
+    // The order is already committed: any failure becomes link_error, never a throw.
     try {
-      const link = await deps.payway.createCheckoutLink({
-        siteTransactionId,
-        amountCents: order.total_cents,
-        currency: "ARS",
-    installments,
-        description: `Pedido ${order.code}`,
-        customerEmail: order.email,
-        successUrl: returnUrl,
-        cancelUrl: returnUrl,
-        notificationsUrl: `${app}/api/payway/notifications`,
-        products: priced.lines.map((l) => ({
-          id: l.variantId,
-          quantity: l.qty,
-          valueCents: l.unitPriceCents * l.qty,
-          description: `${l.productName} ${l.color} ${l.size}`.trim(),
-        })),
-      });
-      payment_link = link.paymentLink;
-      if (link.paywayPaymentId) {
-        await deps.db
-          .from("orders")
-          .update({
-            payway_payment_id: link.paywayPaymentId,
-            updated_at: new Date().toISOString(),
-          })
-          .eq("id", order.id);
-      }
+      payment_link = await createOrderPaymentLink(
+        { ...order, reservation_expires_at: order.reservation_expires_at ?? expiresAt.toISOString() },
+        deps,
+      );
     } catch (e) {
-      if (e instanceof DomainError && e.code === "PAYWAY_CONFIG_MISSING") {
-        link_error = "PAYWAY_CONFIG_MISSING";
-      } else {
-        link_error = "PAYWAY_LINK_FAILED";
-      }
+      link_error =
+        e instanceof DomainError && e.code === "PAYMENT_CONFIG_MISSING"
+          ? "PAYMENT_CONFIG_MISSING"
+          : "PAYMENT_LINK_FAILED";
     }
   }
 
   let transferCbuAlias = "";
   if (order.payment_method === "transfer") {
-    transferCbuAlias =
-      (settings as { transfer_cbu_alias_text?: string }).transfer_cbu_alias_text ?? "";
+    transferCbuAlias = settings.transfer_cbu_alias_text ?? "";
   }
 
   try {

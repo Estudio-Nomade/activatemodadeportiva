@@ -19,6 +19,21 @@ describe("push payloads", () => {
     expect(p.tag).toBe("order-oid-1-created");
   });
 
+  it.each([
+    ["mercadopago", "Mercado Pago"],
+    ["transfer", "Transferencia"],
+    ["cash", "Efectivo"],
+  ])("orderCreatedPayload labels %s as %s", (paymentMethod, label) => {
+    const p = orderCreatedPayload({
+      orderId: "oid-1",
+      code: "ACT-X",
+      totalCents: 100,
+      paymentMethod,
+    });
+    expect(p.body.endsWith(` · ${label}`)).toBe(true);
+    expect(p.body).not.toContain(paymentMethod);
+  });
+
   it("paymentConfirmedPayload", () => {
     const p = paymentConfirmedPayload({ orderId: "oid-1", code: "ACT-X" });
     expect(p.event).toBe("order.payment_confirmed");

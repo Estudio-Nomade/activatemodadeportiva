@@ -22,6 +22,20 @@ describe("buildEmailSubjectWithData", () => {
   });
 });
 
+describe("buildEmailHtml for mercadopago", () => {
+  it("explains how to pay with Mercado Pago", () => {
+    const html = buildEmailHtml("order_created", {
+      code: "ACT-1",
+      accessToken: "tok",
+      totalCents: 100,
+      paymentMethod: "mercadopago",
+    });
+    expect(html).toContain("Pagar con Mercado Pago");
+    expect(html).toContain("24 h");
+    expect(html).not.toContain("Payway");
+  });
+});
+
 describe("buildEmailHtml", () => {
   const base = {
     code: "ACT-28491",

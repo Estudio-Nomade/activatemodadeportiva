@@ -63,6 +63,7 @@ create table public.store_settings (
   instagram_url text not null default '',
   contact_email text not null default '',
   contact_address text not null default '',
+  payway_installments int[] not null default '{1}',
   updated_at timestamptz not null default now()
 );
 
@@ -78,8 +79,8 @@ create type public.order_status as enum (
   'cancelado'
 );
 
-create type public.shipping_method as enum ('pickup', 'andreani');
-create type public.payment_method as enum ('transfer', 'cash');
+create type public.shipping_method as enum ('pickup', 'andreani', 'andreani_sucursal');
+create type public.payment_method as enum ('transfer', 'cash', 'payway');
 create type public.cancel_reason as enum ('admin', 'expired');
 create type public.reservation_status as enum ('active', 'consumed', 'released');
 
@@ -103,6 +104,10 @@ create table public.orders (
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now(),
   cancelled_at timestamptz,
+  installments int not null default 1 check (installments >= 1),
+  payway_site_transaction_id text null,
+  payway_payment_id text null,
+  payway_link_attempt int not null default 0,
   constraint cash_requires_pickup check (
     payment_method <> 'cash' or shipping_method = 'pickup'
   )
@@ -701,7 +706,7 @@ update public.product_variants set sku = 'CALZA-NEG-M'
 update public.product_variants set sku = 'CALZA-NEG-L'
   where id = '33333333-3333-4333-a333-333333333002' and (sku is null or sku = '');
 
--- place_order_tx must snapshot sku (full body matches migration 20261005120000_variant_sku)
+-- place_order_tx with sku snapshot + payway installments (migration 20261006120000)
 create or replace function public.place_order_tx(p jsonb)
 returns jsonb
 language plpgsql
@@ -721,12 +726,17 @@ declare
   v_result jsonb;
   v_merged jsonb := '{}'::jsonb;
   v_key text;
+  v_installments int;
 begin
   if p is null then
     raise exception 'VALIDATION_ERROR' using errcode = 'P0001';
   end if;
 
   v_expires_at := coalesce((p->>'reservation_expires_at')::timestamptz, now() + interval '24 hours');
+  v_installments := coalesce((p->>'installments')::int, 1);
+  if v_installments is null or v_installments < 1 then
+    raise exception 'VALIDATION_ERROR' using errcode = 'P0001';
+  end if;
 
   for v_line in select * from jsonb_array_elements(coalesce(p->'lines', '[]'::jsonb))
   loop
@@ -775,7 +785,8 @@ begin
   insert into public.orders (
     code, access_token, status, customer_name, phone, email,
     shipping_method, payment_method, subtotal_cents, discount_cents,
-    shipping_cents, total_cents, shipping_address, reservation_expires_at
+    shipping_cents, total_cents, shipping_address, reservation_expires_at,
+    installments, payway_site_transaction_id
   ) values (
     p->>'code', p->>'access_token', 'pendiente_pago',
     p->>'customer_name', p->>'phone', p->>'email',
@@ -787,7 +798,9 @@ begin
       when p->'shipping_address' is null or p->'shipping_address' = 'null'::jsonb then null
       else p->'shipping_address'
     end,
-    v_expires_at
+    v_expires_at,
+    v_installments,
+    nullif(p->>'payway_site_transaction_id', '')
   )
   returning id into v_order_id;
 
@@ -828,3 +841,39 @@ $$;
 revoke all on function public.place_order_tx(jsonb) from public;
 grant execute on function public.place_order_tx(jsonb) to service_role;
 
+create table if not exists public.payway_webhook_events (
+  id uuid primary key default gen_random_uuid(),
+  received_at timestamptz not null default now(),
+  payload jsonb not null,
+  order_id uuid null references public.orders(id),
+  processed_at timestamptz null,
+  error text null
+);
+
+alter table public.payway_webhook_events enable row level security;
+
+
+-- Mercado Pago Checkout Pro: enum, order fields, settings, webhook log.
+-- Idempotent. Payway columns stay as history.
+
+alter type public.payment_method add value if not exists 'mercadopago';
+
+alter table public.orders
+  add column if not exists mp_payment_id text null,
+  add column if not exists mp_extra_payment_id text null;
+
+alter table public.store_settings
+  add column if not exists mp_max_installments int not null default 1
+    constraint store_settings_mp_max_installments_range
+    check (mp_max_installments between 1 and 36);
+
+create table if not exists public.mp_webhook_events (
+  id uuid primary key default gen_random_uuid(),
+  received_at timestamptz not null default now(),
+  payload jsonb not null,
+  order_id uuid null references public.orders(id) on delete set null,
+  processed_at timestamptz null,
+  error text null
+);
+
+alter table public.mp_webhook_events enable row level security;

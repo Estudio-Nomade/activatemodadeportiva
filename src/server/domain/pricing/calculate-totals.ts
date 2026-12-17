@@ -1,6 +1,6 @@
 import { DomainError } from "../errors";
 
-export type PaymentMethod = "payway" | "transfer" | "cash";
+export type PaymentMethod = "mercadopago" | "transfer" | "cash";
 export type ShippingMethod = "pickup" | "andreani" | "andreani_sucursal";
 
 export type CalculateTotalsInput = {
@@ -33,7 +33,7 @@ export function calculateTotals(input: CalculateTotalsInput): CalculateTotalsRes
   );
 
   const discountCents =
-    input.paymentMethod === "payway"
+    input.paymentMethod === "mercadopago"
       ? 0
       : Math.floor((subtotalCents * input.paymentDiscountBps) / 10_000);
 

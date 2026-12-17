@@ -2,9 +2,9 @@ import { createServiceClient } from "@/server/db/supabase";
 import { consoleEmail } from "@/server/email/console";
 import type { EmailPort } from "@/server/email/port";
 import { createResendEmail } from "@/server/email/resend";
-import { loadPaywayConfig } from "@/server/payments/payway/config";
-import { createPaywayHttpAdapter } from "@/server/payments/payway/http-adapter";
-import type { PaywayPort } from "@/server/payments/payway/port";
+import { loadMercadoPagoConfig } from "@/server/payments/mercadopago/config";
+import { createMercadoPagoHttpAdapter } from "@/server/payments/mercadopago/http-adapter";
+import type { MercadoPagoPort } from "@/server/payments/mercadopago/port";
 import { resolvePush } from "@/server/push/resolve";
 import { createSupabaseStorage } from "@/server/storage/supabase-storage";
 import type { StoragePort } from "@/server/storage/port";
@@ -16,13 +16,14 @@ function resolveEmail(): EmailPort {
   return consoleEmail;
 }
 
-function resolvePayway(): PaywayPort {
+/** Config is read per call so a missing token only fails payment actions. */
+function resolveMercadoPago(): MercadoPagoPort {
   return {
-    async createCheckoutLink(input) {
-      return createPaywayHttpAdapter(loadPaywayConfig()).createCheckoutLink(input);
+    async createPreference(input) {
+      return createMercadoPagoHttpAdapter(loadMercadoPagoConfig()).createPreference(input);
     },
     async getPayment(id) {
-      return createPaywayHttpAdapter(loadPaywayConfig()).getPayment(id);
+      return createMercadoPagoHttpAdapter(loadMercadoPagoConfig()).getPayment(id);
     },
   };
 }
@@ -41,7 +42,7 @@ export async function createTRPCContext(opts: { headers: Headers }) {
     headers: opts.headers,
     email: resolveEmail(),
     storage: createSupabaseStorage(db) as StoragePort,
-    payway: resolvePayway(),
+    mp: resolveMercadoPago(),
     push: resolvePush(db),
     appBaseUrl: process.env.NEXT_PUBLIC_APP_URL ?? "http://localhost:3000",
     adminUserId,

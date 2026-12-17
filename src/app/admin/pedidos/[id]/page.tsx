@@ -90,6 +90,8 @@ export default function AdminPedidoDetailPage() {
 
   const canConfirmPay =
     !!order &&
+    // Online payments are confirmed by their webhook only.
+    order.payment_method !== "mercadopago" &&
     order.payment_method !== "payway" &&
     canTransition(status, "pago_confirmado");
   const canStartPrep = !!order && canTransition(status, "preparando");
@@ -179,6 +181,15 @@ export default function AdminPedidoDetailPage() {
             Reserva hasta {new Date(order.reservation_expires_at).toLocaleString("es-AR")}
           </p>
         ) : null}
+        {order.mp_extra_payment_id ? (
+          <p
+            className="mt-3 rounded-[12px] border border-danger bg-danger/10 px-3 py-2 text-sm font-bold text-danger"
+            role="alert"
+          >
+            Pago recibido sin pedido pendiente (id {order.mp_extra_payment_id}). Devolvelo desde
+            Mercado Pago o entregá el pedido a mano.
+          </p>
+        ) : null}
         {flowHint ? <p className="mt-3 text-xs text-muted">{flowHint}</p> : null}
       </section>
 
@@ -193,11 +204,8 @@ export default function AdminPedidoDetailPage() {
           {" · "}
           Envío: <strong>{shippingMethodLabel(order.shipping_method)}</strong>
         </p>
-        {order.payway_payment_id ? (
-          <p className="text-xs text-muted">Payway id: {order.payway_payment_id}</p>
-        ) : null}
-        {order.payway_site_transaction_id ? (
-          <p className="text-xs text-muted">site_tx: {order.payway_site_transaction_id}</p>
+        {order.mp_payment_id ? (
+          <p className="text-xs text-muted">Mercado Pago id: {order.mp_payment_id}</p>
         ) : null}
         {address ? <p className="text-muted">{address}</p> : null}
       </section>
