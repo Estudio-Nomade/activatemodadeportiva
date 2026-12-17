@@ -77,6 +77,16 @@ describe("createPaymentLink", () => {
     expect(mp.createPreference).not.toHaveBeenCalled();
   });
 
+  it("refuses a second preference once an approved payment claimed the order", async () => {
+    const { db, order } = await makeOrder("mercadopago");
+    const mp = fakeMp();
+    await db.from("orders").update({ mp_payment_id: "1001" }).eq("id", order.id);
+    await expect(
+      createPaymentLink({ token: order.access_token }, { db, mp, appBaseUrl }),
+    ).rejects.toMatchObject({ code: "ORDER_NOT_PENDING" });
+    expect(mp.createPreference).not.toHaveBeenCalled();
+  });
+
   it("rejects a non Mercado Pago order", async () => {
     const { db, order } = await makeOrder("transfer");
     await expect(

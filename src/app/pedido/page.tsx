@@ -38,6 +38,9 @@ type TrackOrder = {
   total_cents: number;
   reservation_expires_at: string | null;
   cancel_reason?: string | null;
+  /** Absent on databases behind on the payment migration. */
+  mp_payment_id?: string | null;
+  mp_extra_payment_id?: string | null;
   order_items: TrackItem[] | null;
   payment_proofs: TrackProof[] | null;
   /** Only present on getByToken — never rely on this from getByCode. */
@@ -98,7 +101,10 @@ function TrackInner() {
 
   const mpPending =
     order?.status === "pendiente_pago" && order.payment_method === "mercadopago";
-  const confirming = mpPending && order.code === initialCode && isPaymentReturnPending(sp);
+  // Money already arrived but the order is still pending: never offer to pay again.
+  const paymentReceived = mpPending && !!(order.mp_payment_id || order.mp_extra_payment_id);
+  const confirming =
+    mpPending && !paymentReceived && order.code === initialCode && isPaymentReturnPending(sp);
 
   useEffect(() => {
     if (!toast) return;
@@ -263,7 +269,14 @@ function TrackInner() {
             </div>
           </div>
 
-          {confirming ? (
+          {paymentReceived ? (
+            <p
+              className="rounded-[16px] border border-border bg-accent-soft p-4 text-sm font-semibold"
+              role="status"
+            >
+              Recibimos tu pago. Lo estamos revisando; si tenés dudas, escribinos.
+            </p>
+          ) : confirming ? (
             <div
               className="space-y-3 rounded-[16px] border border-border bg-accent-soft p-4"
               role="status"
@@ -325,7 +338,7 @@ function TrackInner() {
             </p>
           </div>
 
-          {mpPending && !confirming ? (
+          {mpPending && !paymentReceived && !confirming ? (
             <div className="space-y-3 rounded-[16px] border border-border bg-surface p-4">
               <p className="text-sm font-semibold">Completar pago</p>
               {sp.get("link_error") ? (

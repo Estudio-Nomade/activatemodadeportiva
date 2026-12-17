@@ -45,7 +45,9 @@ export async function createPaymentLink(
 ): Promise<{ payment_link: string }> {
   const { data: order, error } = await deps.db
     .from("orders")
-    .select("id, code, email, status, payment_method, total_cents, reservation_expires_at")
+    .select(
+      "id, code, email, status, payment_method, total_cents, reservation_expires_at, mp_payment_id",
+    )
     .eq("access_token", input.token)
     .maybeSingle();
 
@@ -59,6 +61,11 @@ export async function createPaymentLink(
 
   if (order.payment_method !== "mercadopago") {
     throw new DomainError("VALIDATION_ERROR", "Order is not a Mercado Pago payment");
+  }
+
+  // Approved money already claimed this order: a new preference would charge twice.
+  if (order.mp_payment_id) {
+    throw new DomainError("ORDER_NOT_PENDING", "Order already has a payment");
   }
 
   const now = deps.now ?? new Date();
