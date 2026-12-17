@@ -36,11 +36,11 @@ Payway columns and tables stay as history. Fresh empty project: full `scripts/cl
 ## Mercado Pago rollout (en este orden)
 
 1. **SQL** — SQL Editor → `scripts/add-mercadopago.sql` → Run (idempotente). **Antes** de desplegar.
-2. **Env vars** en Vercel Production: `MP_ACCESS_TOKEN` (credencial productiva) y `NEXT_PUBLIC_APP_URL` canónica con `https` y sin redirect (si no es `https`, MP no recibe URL de retorno ni de aviso).
-3. **Deploy** de producción.
-4. **Secreto de webhook** — [Tus integraciones](https://www.mercadopago.com.ar/developers/panel/app) → la aplicación → Webhooks: URL `https://activatemodadeportiva.com/api/mercadopago/notifications`, evento **Pagos**. Copiar la clave secreta a `MP_WEBHOOK_SECRET` en Vercel y **volver a desplegar**.
+2. **Webhook en Mercado Pago** — [Tus integraciones](https://www.mercadopago.com.ar/developers/panel/app) → la aplicación → Webhooks: URL `https://activatemodadeportiva.com/api/mercadopago/notifications`, evento **Pagos**. Guardar y copiar la clave secreta. Se puede hacer antes de desplegar.
+3. **Env vars** en Vercel Production, todas juntas: `MP_ACCESS_TOKEN` (credencial productiva), `MP_WEBHOOK_SECRET` (la del paso 2) y `NEXT_PUBLIC_APP_URL` canónica con `https` y sin redirect (si no es `https`, MP no recibe URL de retorno ni de aviso).
+4. **Deploy** de producción.
 
-Hasta completar el paso 4 el webhook responde 503 y los pagos no se confirman solos: hacerlo en el momento, antes de anunciar el cobro con tarjeta.
+Verificar después del deploy con “Simular notificación” en el panel de MP: debe responder 200. Un 401 indica secreto incorrecto; un 503, variables faltantes.
 
 Después: borrar `PAYWAY_*` de Vercel. Los pedidos Payway pendientes vencen solos.
 
@@ -130,11 +130,11 @@ Production deploys from `main` if Git integration is linked to team project.
 | # | Step | Who |
 |---|------|-----|
 | 1 | Run `scripts/add-mercadopago.sql` (before any deploy) | Human (Dashboard) |
-| 2 | Create Auth admin user + `admin_profiles` row | Human (Dashboard) |
-| 3 | Vercel: domain `activatemodadeportiva.com` + DNS | Human |
-| 4 | Vercel env: `NEXT_PUBLIC_APP_URL` + `MP_ACCESS_TOKEN` + Resend + `CRON_SECRET` | Human |
-| 5 | Deploy production (`main` or `vercel --prod`) | Human / CI |
-| 6 | MP webhook URL + `MP_WEBHOOK_SECRET`, redeploy | Human |
+| 2 | MP webhook URL (event Pagos) + copy its secret | Human (MP panel) |
+| 3 | Create Auth admin user + `admin_profiles` row | Human (Dashboard) |
+| 4 | Vercel: domain `activatemodadeportiva.com` + DNS | Human |
+| 5 | Vercel env: `NEXT_PUBLIC_APP_URL` + `MP_ACCESS_TOKEN` + `MP_WEBHOOK_SECRET` + Resend + `CRON_SECRET` | Human |
+| 6 | Deploy production (`main` or `vercel --prod`), then MP “Simular notificación” → 200 | Human / CI |
 | 7 | Smoke: home → checkout transfer; admin login; cron curl | Dev/Human |
 | 8 | Smoke Mercado Pago (launch checklist above) | Human |
 | 9 | Admin: CBU, WA, shipping, real catalog | Business (post-deploy OK) |
